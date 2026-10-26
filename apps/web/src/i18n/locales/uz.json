@@ -176,7 +176,8 @@
       "notifications": "Xabarlar",
       "accessRestrictions": "Kirish cheklovlari",
       "broadcasts": "Ommaviy xabarlar",
-      "devices": "Bog'langan qurilmalar"
+      "devices": "Bog'langan qurilmalar",
+      "pendingReviews": "Baholanmagan ishlar"
     },
     "searchHint": "Qidiruv...",
     "brandTitle": "CHDPU AMALIYOT",
@@ -1146,7 +1147,8 @@
     "pointsOptionalHint": "Ma'naviy topshiriq: ball kiritilmasa, shablon bali hisoblanadi.",
     "approveWithPoints": "Tasdiqlash ({{points}} / {{max}})",
     "revert": "Tasdiqni bekor qilish",
-    "revertedToast": "Tasdiq bekor qilindi va topshiriq tahrirga qaytarildi"
+    "revertedToast": "Tasdiq bekor qilindi va topshiriq tahrirga qaytarildi",
+    "gradeLocked": "Bu topshiriq allaqachon baholangan. Qo'yilgan bahoni faqat super admin o'zgartira oladi."
   },
   "assignmentsTasksAddDialog": {
     "allAlreadyAdded": "Barcha mos topshiriqlar allaqachon qo'shilgan.",
@@ -1227,7 +1229,14 @@
     "withinFence": "✓ hududda",
     "overrideButton": "Holatni o'zgartirish",
     "coordinates": "Koordinatalar",
-    "device": "Qurilma"
+    "device": "Qurilma",
+    "deleteDay": "Kunni o'chirish",
+    "deleteTitle": "Davomat kunini o'chirish",
+    "deleteDesc": "{{date}} — {{name}}. Bu kun butunlay o'chadi (masalan xato belgilangan bo'lsa). Boshqa kunlarga ta'sir qilmaydi.",
+    "deleteReasonLabel": "O'chirish sababi",
+    "deleteReasonPlaceholder": "Masalan: amaliyot sanasidan oldin adashib yashil qilingan",
+    "deleteConfirm": "O'chirish",
+    "deletedToast": "Davomat kuni o'chirildi"
   },
   "attendanceOverrideDialog": {
     "description": "Hozirgi status: <0>{{status}}</0>. Bu amal audit jurnalga yoziladi.",
@@ -3592,5 +3601,21 @@
     "acquiringAcc": "Aniqlanmoqda… ±{{m}} m",
     "directions": "Yo'lni ko'rsatish",
     "tip": "GPS bino ichida sust ishlashi mumkin: oynaga yaqinroq boring, Wi-Fi va joylashuvni yoqing. Ko'k doira — tashkilot hududi, nuqta — siz."
+  },
+  "pendingReviews": {
+    "title": "Baholanmagan ishlar",
+    "subtitle": "Tekshiruvni kutayotgan topshiriq, kundalik va dars tahlillari",
+    "kinds": {
+      "tasks": "Topshiriqlar",
+      "journals": "Kundaliklar",
+      "analyses": "Dars tahlillari"
+    },
+    "searchPlaceholder": "F.I.Sh. yoki Talaba ID",
+    "allFaculties": "Barcha fakultetlar",
+    "workColumn": "Ish",
+    "submittedColumn": "Yuborilgan",
+    "open": "Ochish va baholash",
+    "emptyTitle": "Baholanmagan ish yo'q",
+    "emptyDescription": "Tekshiruvni kutayotgan ishlar shu yerda ko'rinadi"
   }
 }

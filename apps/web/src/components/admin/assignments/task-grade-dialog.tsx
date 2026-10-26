@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { AttachmentsSection } from "@/components/attachments-section";
 import {
@@ -23,6 +24,7 @@ import { gradingKeys } from "@/lib/api/grading";
 import { useApproveTask, useRejectTask, useRevertTask } from "@/lib/api/tasks";
 import type { Task } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/stores/auth";
 
 type Props = {
   task: Task | null;
@@ -43,6 +45,10 @@ function TaskGradeDialogBody({ task, onClose }: { task: Task; onClose: () => voi
     task.points_earned !== null ? String(task.points_earned) : "",
   );
   const [reason, setReason] = useState<string>("");
+
+  const isSuperAdmin = useAuthStore((s) => s.user?.role === "super_admin");
+  // Baholash siyosati: qo'yilgan bahoni (approved) faqat super admin o'zgartiradi/bekor qiladi
+  const isLocked = task.status === "approved" && !isSuperAdmin;
 
   const approve = useApproveTask();
   const reject = useRejectTask();
@@ -207,8 +213,16 @@ function TaskGradeDialogBody({ task, onClose }: { task: Task; onClose: () => voi
           </div>
         )}
 
-        {/* Baholash — topshiriq yuborilgan, tasdiqlangan yoki rad etilgan bo'lsa */}
-        {task.status !== "not_started" && (
+        {isLocked && (
+          <Alert>
+            <AlertDescription className="text-sm">
+              {t("assignmentsTaskGradeDialog.gradeLocked")}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {/* Baholash — topshiriq yuborilgan/rad etilgan, yoki super admin tasdiqlanganini tahrirlaydi */}
+        {task.status !== "not_started" && !isLocked && (
           <>
             <Separator />
             <div className="space-y-3">
@@ -275,7 +289,7 @@ function TaskGradeDialogBody({ task, onClose }: { task: Task; onClose: () => voi
             {t("common.close")}
           </Button>
 
-          {task.status === "approved" && (
+          {task.status === "approved" && isSuperAdmin && (
             <Button variant="outline" onClick={handleRevert} disabled={busy}>
               {revert.isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -286,7 +300,7 @@ function TaskGradeDialogBody({ task, onClose }: { task: Task; onClose: () => voi
             </Button>
           )}
 
-          {task.status !== "not_started" && (
+          {task.status !== "not_started" && !isLocked && (
             <>
               <Button
                 variant="destructive"

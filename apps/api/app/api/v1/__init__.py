@@ -22,6 +22,7 @@ from app.api.v1 import (
     inquiries,
     notifications,
     organizations,
+    pending_reviews,
     practice_applications,
     practice_assignments,
     practice_types,
@@ -64,4 +65,5 @@ api_router.include_router(final_reports.router)
 api_router.include_router(audit_logs.router)
 api_router.include_router(grading.router)
 api_router.include_router(records.router)
+api_router.include_router(pending_reviews.router)
 api_router.include_router(inquiries.router)

@@ -177,11 +177,14 @@ export function AdminHome() {
             <Alert>
               <AlertCircle className="h-4 w-4" />
               <AlertDescription className="flex flex-wrap items-center gap-3">
-                <span className="font-medium">
+                <Link
+                  to="/admin/pending-reviews"
+                  className="font-medium hover:text-primary hover:underline"
+                >
                   {t("adminIndex.pendingReviews", {
                     count: stats.pending_reviews.total,
                   })}
-                </span>
+                </Link>
                 {stats.pending_reviews.tasks > 0 && (
                   <span>
                     {t("adminIndex.pendingTasks", {

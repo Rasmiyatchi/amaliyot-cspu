@@ -4,13 +4,13 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
-from app.api.deps import CurrentUser, RequirePractice
+from app.api.deps import CurrentUser, RequirePractice, RequireSuperAdmin
 from app.db.session import SessionDep
 from app.models.enums import Semester, UserRole
-from app.models.task import JournalEntry, LessonAnalysis, Task
+from app.models.task import Task
 from app.schemas.task import (
     JournalCreateRequest,
     JournalRead,
@@ -29,6 +29,7 @@ from app.schemas.task import (
     TaskTemplateRead,
     TaskTemplateUpdate,
 )
+from app.services import audit_log as audit
 from app.services import task as svc
 from app.services.scoping import assert_assignment_access, assert_child_assignment_access
 
@@ -100,9 +101,7 @@ async def update_template(
     db: SessionDep,
     _: RequirePractice,
 ) -> TaskTemplateRead:
-    return TaskTemplateRead.model_validate(
-        await svc.update_template(db, template_id, data)
-    )
+    return TaskTemplateRead.model_validate(await svc.update_template(db, template_id, data))
 
 
 @router.delete(
@@ -110,9 +109,7 @@ async def update_template(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Admin: topshiriq shablonini o'chirish",
 )
-async def delete_template(
-    template_id: UUID, db: SessionDep, _: RequirePractice
-) -> None:
+async def delete_template(template_id: UUID, db: SessionDep, _: RequirePractice) -> None:
     await svc.delete_template(db, template_id)
 
 
@@ -124,9 +121,7 @@ async def delete_template(
     response_model=list[OverdueTaskRead],
     summary="Deadline o'tib ketgan, topshirilmagan topshiriqlar",
 )
-async def list_overdue_tasks(
-    db: SessionDep, user: CurrentUser
-) -> list[OverdueTaskRead]:
+async def list_overdue_tasks(db: SessionDep, user: CurrentUser) -> list[OverdueTaskRead]:
     if user.role not in (
         UserRole.ADMIN,
         UserRole.SUPER_ADMIN,
@@ -165,9 +160,7 @@ async def add_tasks(
     user: RequirePractice,
 ) -> dict[str, Any]:
     await assert_assignment_access(db, user, assignment_id)
-    created_ids = await svc.add_tasks_by_template_ids(
-        db, assignment_id, payload.items
-    )
+    created_ids = await svc.add_tasks_by_template_ids(db, assignment_id, payload.items)
     return {
         "assignment_id": str(assignment_id),
         "created": len(created_ids),
@@ -193,9 +186,7 @@ async def available_templates(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Admin: taskni o'chirish (tasdiqlangandan tashqari)",
 )
-async def delete_task(
-    task_id: UUID, db: SessionDep, user: RequirePractice
-) -> None:
+async def delete_task(task_id: UUID, db: SessionDep, user: RequirePractice) -> None:
     await assert_child_assignment_access(db, user, Task, task_id, "Topshiriq topilmadi")
     await svc.delete_task(db, task_id)
 
@@ -205,9 +196,7 @@ async def delete_task(
     response_model=list[TaskRead],
     summary="Biriktirish bo'yicha topshiriqlar ro'yxati",
 )
-async def list_tasks(
-    assignment_id: UUID, db: SessionDep, user: CurrentUser
-) -> list[TaskRead]:
+async def list_tasks(assignment_id: UUID, db: SessionDep, user: CurrentUser) -> list[TaskRead]:
     if user.role == UserRole.STUDENT:
         await svc._check_student_owns(db, assignment_id, user.id)
     elif user.role == UserRole.SUPERVISOR:
@@ -242,30 +231,79 @@ async def student_submit(
     return TaskRead.model_validate(await svc.student_submit_task(db, task_id, user, payload))
 
 
+async def _grade_snapshot(db: SessionDep, task_id: UUID) -> dict[str, Any] | None:
+    """Audit uchun: tasdiqlangan topshiriqning oldingi bahosi (qayta baholashda)."""
+    task = await db.get(Task, task_id)
+    if task is None or task.status.value != "approved":
+        return None
+    return {
+        "status": task.status.value,
+        "points_earned": task.points_earned,
+        "graded_by_id": task.graded_by_id,
+    }
+
+
+async def _audit_regrade(
+    db: SessionDep,
+    request: Request,
+    user: Any,
+    task_id: UUID,
+    before: dict[str, Any] | None,
+    after: dict[str, Any],
+    action: str,
+) -> None:
+    """Qo'yilgan bahoni o'zgartirish — faqat super admin; har holat jurnalga eski → yangi bilan."""
+    if before is None:
+        return
+    changes = audit.diff(
+        before,
+        {
+            "status": str(after.get("status")),
+            "points_earned": after.get("points_earned"),
+            "graded_by_id": after.get("graded_by_id"),
+        },
+    )
+    await audit.log(
+        db,
+        actor=user,
+        action=action,
+        entity_type="task",
+        entity_id=task_id,
+        summary=f"Baho o'zgartirildi: {after.get('template_title', '')}",
+        metadata={"changes": changes, "assignment_id": after.get("assignment_id")},
+        request=request,
+    )
+    await db.commit()
+
+
 @router.post("/tasks/{task_id}/approve", response_model=TaskRead)
 async def supervisor_approve(
     task_id: UUID,
     payload: TaskGradeRequest,
+    request: Request,
     db: SessionDep,
     user: CurrentUser,
 ) -> TaskRead:
     _require_grader(user.role)
-    return TaskRead.model_validate(
-        await svc.supervisor_approve_task(db, task_id, user, payload)
-    )
+    before = await _grade_snapshot(db, task_id)
+    result = await svc.supervisor_approve_task(db, task_id, user, payload)
+    await _audit_regrade(db, request, user, task_id, before, result, "grade")
+    return TaskRead.model_validate(result)
 
 
 @router.post("/tasks/{task_id}/reject", response_model=TaskRead)
 async def supervisor_reject(
     task_id: UUID,
     payload: TaskRejectRequest,
+    request: Request,
     db: SessionDep,
     user: CurrentUser,
 ) -> TaskRead:
     _require_grader(user.role)
-    return TaskRead.model_validate(
-        await svc.supervisor_reject_task(db, task_id, user, payload)
-    )
+    before = await _grade_snapshot(db, task_id)
+    result = await svc.supervisor_reject_task(db, task_id, user, payload)
+    await _audit_regrade(db, request, user, task_id, before, result, "reject")
+    return TaskRead.model_validate(result)
 
 
 # ─── JournalEntry ───────────────────────────────────────
@@ -275,9 +313,7 @@ async def supervisor_reject(
     "/assignments/{assignment_id}/journal",
     response_model=list[JournalRead],
 )
-async def list_journal(
-    assignment_id: UUID, db: SessionDep, user: CurrentUser
-) -> list[JournalRead]:
+async def list_journal(assignment_id: UUID, db: SessionDep, user: CurrentUser) -> list[JournalRead]:
     if user.role == UserRole.STUDENT:
         await svc._check_student_owns(db, assignment_id, user.id)
     elif user.role == UserRole.SUPERVISOR:
@@ -312,15 +348,11 @@ async def update_journal(
     user: CurrentUser,
 ) -> JournalRead:
     _require_student(user.role)
-    return JournalRead.model_validate(
-        await svc.student_update_journal(db, entry_id, user, payload)
-    )
+    return JournalRead.model_validate(await svc.student_update_journal(db, entry_id, user, payload))
 
 
 @router.post("/journal/{entry_id}/approve", response_model=JournalRead)
-async def approve_journal(
-    entry_id: UUID, db: SessionDep, user: CurrentUser
-) -> JournalRead:
+async def approve_journal(entry_id: UUID, db: SessionDep, user: CurrentUser) -> JournalRead:
     _require_grader(user.role)
     return JournalRead.model_validate(await svc.supervisor_approve_journal(db, entry_id, user))
 
@@ -389,9 +421,7 @@ async def update_analysis(
     )
 
 
-@router.post(
-    "/lesson-analyses/{analysis_id}/approve", response_model=LessonAnalysisRead
-)
+@router.post("/lesson-analyses/{analysis_id}/approve", response_model=LessonAnalysisRead)
 async def approve_analysis(
     analysis_id: UUID, db: SessionDep, user: CurrentUser
 ) -> LessonAnalysisRead:
@@ -401,9 +431,7 @@ async def approve_analysis(
     )
 
 
-@router.post(
-    "/lesson-analyses/{analysis_id}/reject", response_model=LessonAnalysisRead
-)
+@router.post("/lesson-analyses/{analysis_id}/reject", response_model=LessonAnalysisRead)
 async def reject_analysis(
     analysis_id: UUID,
     payload: LessonAnalysisRejectRequest,
@@ -422,36 +450,56 @@ async def reject_analysis(
 @router.post(
     "/tasks/{task_id}/revert",
     response_model=TaskRead,
-    summary="Admin: topshiriq tasdiqini bekor qilish",
+    summary="Super admin: topshiriq bahosini bekor qilish (tahrirga qaytarish)",
 )
 async def revert_task(
-    task_id: UUID, db: SessionDep, user: RequirePractice
+    task_id: UUID, request: Request, db: SessionDep, user: RequireSuperAdmin
 ) -> TaskRead:
-    await assert_child_assignment_access(db, user, Task, task_id, "Topshiriq topilmadi")
-    return TaskRead.model_validate(await svc.admin_revert_task(db, task_id, user))
+    before = await _grade_snapshot(db, task_id)
+    result = await svc.admin_revert_task(db, task_id, user)
+    await _audit_regrade(db, request, user, task_id, before, result, "revert")
+    return TaskRead.model_validate(result)
 
 
 @router.post(
     "/journal/{entry_id}/revert",
     response_model=JournalRead,
-    summary="Admin: kundalik tasdiqini bekor qilish",
+    summary="Super admin: kundalik tasdiqini bekor qilish",
 )
 async def revert_journal(
-    entry_id: UUID, db: SessionDep, user: RequirePractice
+    entry_id: UUID, request: Request, db: SessionDep, user: RequireSuperAdmin
 ) -> JournalRead:
-    await assert_child_assignment_access(db, user, JournalEntry, entry_id, "Yozuv topilmadi")
-    return JournalRead.model_validate(await svc.admin_revert_journal(db, entry_id, user))
+    result = await svc.admin_revert_journal(db, entry_id, user)
+    await audit.log(
+        db,
+        actor=user,
+        action="revert",
+        entity_type="journal_entry",
+        entity_id=entry_id,
+        summary="Kundalik tasdig'i bekor qilindi",
+        request=request,
+    )
+    await db.commit()
+    return JournalRead.model_validate(result)
 
 
 @router.post(
     "/lesson-analyses/{analysis_id}/revert",
     response_model=LessonAnalysisRead,
-    summary="Admin: dars tahlili tasdiqini bekor qilish",
+    summary="Super admin: dars tahlili tasdiqini bekor qilish",
 )
 async def revert_analysis(
-    analysis_id: UUID, db: SessionDep, user: RequirePractice
+    analysis_id: UUID, request: Request, db: SessionDep, user: RequireSuperAdmin
 ) -> LessonAnalysisRead:
-    await assert_child_assignment_access(db, user, LessonAnalysis, analysis_id, "Yozuv topilmadi")
-    return LessonAnalysisRead.model_validate(
-        await svc.admin_revert_lesson_analysis(db, analysis_id, user)
+    result = await svc.admin_revert_lesson_analysis(db, analysis_id, user)
+    await audit.log(
+        db,
+        actor=user,
+        action="revert",
+        entity_type="lesson_analysis",
+        entity_id=analysis_id,
+        summary="Dars tahlili tasdig'i bekor qilindi",
+        request=request,
     )
+    await db.commit()
+    return LessonAnalysisRead.model_validate(result)

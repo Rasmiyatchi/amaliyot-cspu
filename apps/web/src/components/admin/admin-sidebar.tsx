@@ -150,6 +150,7 @@ const ADMIN_NAV_CONFIG: NavItemConfig[] = [
       { to: "/admin/documents", labelKey: "adminAdminSidebar.nav.documents", icon: FileText, permissions: PRACTICE },
       { to: "/admin/reports", labelKey: "adminAdminSidebar.nav.reports", icon: Award, permissions: PRACTICE },
       { to: "/admin/records", labelKey: "adminAdminSidebar.nav.records", icon: ClipboardCheck, permissions: PRACTICE },
+      { to: "/admin/pending-reviews", labelKey: "adminAdminSidebar.nav.pendingReviews", icon: ClipboardList, permissions: PRACTICE },
     ],
   },
 
