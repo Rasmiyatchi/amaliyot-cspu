@@ -16,6 +16,25 @@ yaratilgan, ruxsatlari bo'sh adminlarga barcha modullar qaytariladi — ilgari r
 almashtirish — rol bo'yicha sozlama). API konteyner ishga tushganda `alembic upgrade head`
 avtomatik bajaradi. HEAD = `a1d3f5b7c9e1`.
 
+**Baholash + monitoring + davomat (2026-10-26, Odiljon aka TZ):**
+- *Baholash siyosati* — amaliyot rahbari va fakultet admini topshiriq/kundalik/dars tahlilini BIR
+  marta baholaydi; qo'yilgan bahoni endi faqat super admin o'zgartiradi yoki bekor qiladi (tahrirga
+  qaytaradi). Super admin har qanday talabaning ishini baholay oladi. Har o'zgartirish/bekor qilish
+  audit jurnaliga eski → yangi ball bilan yoziladi. Baholash oynasi oddiy admin uchun tasdiqlangan
+  ishni faqat o'qish rejimida ko'rsatadi.
+- *Baholanmagan ishlar* — Amaliyot → "Baholanmagan ishlar" (yoki bosh sahifa/monitoringdagi son
+  ustiga bosib). Talaba F.I.Sh., guruh, fakultet, ish nomi, mas'ul rahbar va yuborilgan vaqt;
+  qatordan to'g'ridan-to'g'ri baholash oynasiga o'tiladi. Fakultet admini faqat o'z fakultetini
+  ko'radi. Yangi endpoint: `GET /pending-reviews?kind=tasks|journals|analyses`.
+- *Davomat kunini o'chirish* — davomat kuni kartasida super admin "Kunni o'chirish" (sabab majburiy).
+  Masalan talaba sanadan oldin adashib yashil qilib yuborgan bo'lsa. Faqat o'sha kun o'chadi, boshqa
+  kunlarga ta'sir qilmaydi; amal audit jurnaliga eski holat va sabab bilan yoziladi.
+- Ushbu release'da yangi DB ustuni yo'q — migratsiya shart emas; mavjud ma'lumotlarga tegilmaydi.
+- **Deploy oldidan**: har safar yangilanishdan oldin bazadan to'liq nusxa oling:
+  `docker compose -f infra/compose/docker-compose.prod.yml exec postgres pg_dump -U chdpu chdpu | gzip > backup_$(date +%F).sql.gz`.
+  Mavjud Docker volume'lar (`*_pgdata`) o'chirilmaydi/qayta yaratilmaydi — faqat `git pull` + konteynerlarni
+  qayta build/up.
+
 **Login muammosi (2026-10-20):** "birinchi kirish ishlaydi, ikkinchisida parol noto'g'ri" —
 sababi majburiy parol almashtirish edi: talaba ro'yxatdagi parol (login bilan bir xil) bilan
 kirgach yangi parol o'rnatishga majbur bo'lar, keyin uni eslab qolmas yoki brauzer eski parolni

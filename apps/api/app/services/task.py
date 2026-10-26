@@ -73,9 +73,7 @@ async def _check_student_owns(
     )
     assignment = (await db.execute(stmt)).scalar_one_or_none()
     if not assignment:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, "Biriktirish sizga tegishli emas"
-        )
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Biriktirish sizga tegishli emas")
     if not allow_cancelled and assignment.status == AssignmentStatus.CANCELLED:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -97,15 +95,11 @@ async def _check_supervisor_owns(
     )
     assignment = (await db.execute(stmt)).scalar_one_or_none()
     if not assignment:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, "Siz bu biriktirishga supervizor emassiz"
-        )
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Siz bu biriktirishga supervizor emassiz")
     return assignment
 
 
-async def _student_user_id_for_assignment(
-    db: AsyncSession, assignment_id: UUID
-) -> UUID | None:
+async def _student_user_id_for_assignment(db: AsyncSession, assignment_id: UUID) -> UUID | None:
     stmt = (
         select(Student.user_id)
         .join(PracticeAssignment, PracticeAssignment.student_id == Student.id)
@@ -212,9 +206,7 @@ async def create_template(db: AsyncSession, data: Any) -> dict[str, Any]:
     return _template_to_dict(tmpl)
 
 
-async def update_template(
-    db: AsyncSession, template_id: UUID, data: Any
-) -> dict[str, Any]:
+async def update_template(db: AsyncSession, template_id: UUID, data: Any) -> dict[str, Any]:
     tmpl = await db.get(TaskTemplate, template_id)
     if not tmpl:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topshiriq shabloni topilmadi")
@@ -225,9 +217,7 @@ async def update_template(
         await db.commit()
     except IntegrityError as e:
         await db.rollback()
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "Konflikt"
-        ) from e
+        raise HTTPException(status.HTTP_409_CONFLICT, "Konflikt") from e
     await db.refresh(tmpl)
     return _template_to_dict(tmpl)
 
@@ -238,9 +228,7 @@ async def delete_template(db: AsyncSession, template_id: UUID) -> None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topshiriq shabloni topilmadi")
     # Talabaga berilgan task'lar bormi
     in_use = (
-        await db.execute(
-            select(func.count(Task.id)).where(Task.template_id == template_id)
-        )
+        await db.execute(select(func.count(Task.id)).where(Task.template_id == template_id))
     ).scalar_one()
     if in_use:
         raise HTTPException(
@@ -255,9 +243,7 @@ async def delete_template(db: AsyncSession, template_id: UUID) -> None:
 # ─── Task instance ──────────────────────────────────────
 
 
-async def ensure_tasks_for_assignment(
-    db: AsyncSession, assignment_id: UUID
-) -> int:
+async def ensure_tasks_for_assignment(db: AsyncSession, assignment_id: UUID) -> int:
     """Assignment uchun mos templatelarga Task instance'lar yaratadi.
 
     Agar allaqachon yaratilgan bo'lsa — skip.
@@ -289,9 +275,7 @@ async def ensure_tasks_for_assignment(
     existing_template_ids = {
         r[0]
         for r in (
-            await db.execute(
-                select(Task.template_id).where(Task.assignment_id == assignment_id)
-            )
+            await db.execute(select(Task.template_id).where(Task.assignment_id == assignment_id))
         ).all()
     }
 
@@ -331,9 +315,7 @@ async def add_tasks_by_template_ids(
     assignment = await _get_assignment(db, assignment_id)
     course = await _assignment_course(db, assignment)
     if course is None:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "Talaba kursi aniqlanmagan (guruhi yo'q)"
-        )
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Talaba kursi aniqlanmagan (guruhi yo'q)")
 
     tmpl_rows = (
         (
@@ -361,9 +343,7 @@ async def add_tasks_by_template_ids(
     existing_template_ids = {
         r[0]
         for r in (
-            await db.execute(
-                select(Task.template_id).where(Task.assignment_id == assignment_id)
-            )
+            await db.execute(select(Task.template_id).where(Task.assignment_id == assignment_id))
         ).all()
     }
 
@@ -414,9 +394,7 @@ async def list_available_templates_for_assignment(
     existing_template_ids = {
         r[0]
         for r in (
-            await db.execute(
-                select(Task.template_id).where(Task.assignment_id == assignment_id)
-            )
+            await db.execute(select(Task.template_id).where(Task.assignment_id == assignment_id))
         ).all()
     }
 
@@ -440,11 +418,7 @@ async def list_available_templates_for_assignment(
         .scalars()
         .all()
     )
-    return [
-        _template_to_dict(t)
-        for t in rows
-        if t.id not in existing_template_ids
-    ]
+    return [_template_to_dict(t) for t in rows if t.id not in existing_template_ids]
 
 
 def _task_row_to_dict(row: dict[str, Any]) -> dict[str, Any]:
@@ -463,40 +437,35 @@ def _task_row_to_dict(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _base_task_select() -> Any:
-    return (
-        select(
-            Task.id,
-            Task.assignment_id,
-            Task.template_id,
-            TaskTemplate.title.label("template_title"),
-            TaskTemplate.type.label("template_type"),
-            TaskTemplate.category.label("template_category"),
-            TaskTemplate.course.label("template_course"),
-            TaskTemplate.semester.label("template_semester"),
-            TaskTemplate.points.label("template_points"),
-            TaskTemplate.quantity.label("template_quantity"),
-            TaskTemplate.month_hint.label("template_month_hint"),
-            TaskTemplate.description.label("template_description"),
-            Task.status,
-            Task.submission_md,
-            Task.attachments,
-            Task.due_date,
-            Task.notes,
-            Task.submitted_at,
-            Task.points_earned,
-            Task.graded_by_id,
-            Task.graded_at,
-            Task.rejection_reason,
-            Task.created_at,
-            Task.updated_at,
-        )
-        .join(TaskTemplate, TaskTemplate.id == Task.template_id)
-    )
+    return select(
+        Task.id,
+        Task.assignment_id,
+        Task.template_id,
+        TaskTemplate.title.label("template_title"),
+        TaskTemplate.type.label("template_type"),
+        TaskTemplate.category.label("template_category"),
+        TaskTemplate.course.label("template_course"),
+        TaskTemplate.semester.label("template_semester"),
+        TaskTemplate.points.label("template_points"),
+        TaskTemplate.quantity.label("template_quantity"),
+        TaskTemplate.month_hint.label("template_month_hint"),
+        TaskTemplate.description.label("template_description"),
+        Task.status,
+        Task.submission_md,
+        Task.attachments,
+        Task.due_date,
+        Task.notes,
+        Task.submitted_at,
+        Task.points_earned,
+        Task.graded_by_id,
+        Task.graded_at,
+        Task.rejection_reason,
+        Task.created_at,
+        Task.updated_at,
+    ).join(TaskTemplate, TaskTemplate.id == Task.template_id)
 
 
-async def list_tasks_for_assignment(
-    db: AsyncSession, assignment_id: UUID
-) -> list[dict[str, Any]]:
+async def list_tasks_for_assignment(db: AsyncSession, assignment_id: UUID) -> list[dict[str, Any]]:
     stmt = (
         _base_task_select()
         .where(Task.assignment_id == assignment_id)
@@ -512,9 +481,7 @@ async def list_tasks_for_assignment(
     return items
 
 
-async def list_overdue_tasks(
-    db: AsyncSession, user: User
-) -> list[dict[str, Any]]:
+async def list_overdue_tasks(db: AsyncSession, user: User) -> list[dict[str, Any]]:
     """Deadline o'tib ketgan, hali topshirilmagan topshiriqlar.
 
     admin/super_admin: barchasi; supervizor: faqat o'z biriktirishlari.
@@ -547,11 +514,7 @@ async def list_overdue_tasks(
 
     if user.role == UserRole.SUPERVISOR:
         supervisor_ids = (
-            (
-                await db.execute(
-                    select(Supervisor.id).where(Supervisor.user_id == user.id)
-                )
-            )
+            (await db.execute(select(Supervisor.id).where(Supervisor.user_id == user.id)))
             .scalars()
             .all()
         )
@@ -569,11 +532,7 @@ async def list_overdue_tasks(
 
 
 async def get_task(db: AsyncSession, task_id: UUID) -> dict[str, Any]:
-    row = (
-        (await db.execute(_base_task_select().where(Task.id == task_id)))
-        .mappings()
-        .first()
-    )
+    row = (await db.execute(_base_task_select().where(Task.id == task_id))).mappings().first()
     if not row:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topshiriq topilmadi")
     items = [_task_row_to_dict(dict(row))]
@@ -581,9 +540,7 @@ async def get_task(db: AsyncSession, task_id: UUID) -> dict[str, Any]:
     return items[0]
 
 
-async def _hydrate_grader_name(
-    db: AsyncSession, rows: list[dict[str, Any]]
-) -> None:
+async def _hydrate_grader_name(db: AsyncSession, rows: list[dict[str, Any]]) -> None:
     ids = {r["graded_by_id"] for r in rows if r.get("graded_by_id")}
     if not ids:
         for r in rows:
@@ -627,6 +584,17 @@ async def student_submit_task(
     return await get_task(db, task.id)
 
 
+# Baholash siyosati (TZ, 2026-10): amaliyot rahbari va fakultet admini topshiriqni BIR marta
+# baholaydi — qo'yilgan baho (approved) faqat super admin tomonidan o'zgartiriladi/bekor qilinadi.
+# Rad etilgan (rejected) ish talaba qayta yuborgach yana baholanadi — bu baho emas.
+GRADE_LOCKED_DETAIL = "Qo'yilgan bahoni faqat super admin o'zgartira yoki bekor qila oladi"
+
+
+def _assert_can_regrade(already_graded: bool, user: User) -> None:
+    if already_graded and user.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, GRADE_LOCKED_DETAIL)
+
+
 async def supervisor_approve_task(
     db: AsyncSession, task_id: UUID, user: User, payload: BaseModel
 ) -> dict[str, Any]:
@@ -636,12 +604,7 @@ async def supervisor_approve_task(
 
     if user.role == UserRole.SUPERVISOR:
         await _check_supervisor_owns(db, task.assignment_id, user.id)
-        if task.status == TaskStatus.APPROVED:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST,
-                "Tasdiqlangan topshiriqni amaliyot rahbari qayta o'zgartira olmaydi "
-                "yoki bekor qila olmaydi",
-            )
+    _assert_can_regrade(task.status == TaskStatus.APPROVED, user)
 
     data = payload.model_dump()
     tmpl = await db.get(TaskTemplate, task.template_id)
@@ -669,9 +632,7 @@ async def supervisor_approve_task(
     # Notification — talabaga
     student_uid = await _student_user_id_for_assignment(db, task.assignment_id)
     if student_uid:
-        points_note = (
-            f" ({task.points_earned} ball)" if task.points_earned is not None else ""
-        )
+        points_note = f" ({task.points_earned} ball)" if task.points_earned is not None else ""
         await notification_svc.create(
             db,
             user_id=student_uid,
@@ -694,11 +655,7 @@ async def supervisor_reject_task(
 
     if user.role == UserRole.SUPERVISOR:
         await _check_supervisor_owns(db, task.assignment_id, user.id)
-        if task.status == TaskStatus.APPROVED:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST,
-                "Tasdiqlangan topshiriqni amaliyot rahbari rad eta olmaydi",
-            )
+    _assert_can_regrade(task.status == TaskStatus.APPROVED, user)
 
     data = payload.model_dump()
     task.status = TaskStatus.REJECTED
@@ -722,13 +679,9 @@ async def supervisor_reject_task(
     return await get_task(db, task.id)
 
 
-async def admin_revert_task(
-    db: AsyncSession, task_id: UUID, user: User
-) -> dict[str, Any]:
-    if user.role not in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "Faqat administrator tasdiqni bekor qila oladi"
-        )
+async def admin_revert_task(db: AsyncSession, task_id: UUID, user: User) -> dict[str, Any]:
+    if user.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, GRADE_LOCKED_DETAIL)
     task = await db.get(Task, task_id)
     if not task:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topshiriq topilmadi")
@@ -766,9 +719,7 @@ def _journal_to_dict(j: JournalEntry) -> dict[str, Any]:
     }
 
 
-async def _hydrate_approver_name(
-    db: AsyncSession, items: list[dict[str, Any]]
-) -> None:
+async def _hydrate_approver_name(db: AsyncSession, items: list[dict[str, Any]]) -> None:
     ids = {r["approved_by_id"] for r in items if r.get("approved_by_id")}
     if not ids:
         for r in items:
@@ -788,16 +739,18 @@ async def _hydrate_approver_name(
         )
 
 
-async def list_journal_entries(
-    db: AsyncSession, assignment_id: UUID
-) -> list[dict[str, Any]]:
+async def list_journal_entries(db: AsyncSession, assignment_id: UUID) -> list[dict[str, Any]]:
     rows = (
-        await db.execute(
-            select(JournalEntry)
-            .where(JournalEntry.assignment_id == assignment_id)
-            .order_by(JournalEntry.date.desc())
+        (
+            await db.execute(
+                select(JournalEntry)
+                .where(JournalEntry.assignment_id == assignment_id)
+                .order_by(JournalEntry.date.desc())
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     items = [_journal_to_dict(j) for j in rows]
     await _hydrate_approver_name(db, items)
     return items
@@ -871,11 +824,7 @@ async def supervisor_approve_journal(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Kundalik topilmadi")
     if user.role == UserRole.SUPERVISOR:
         await _check_supervisor_owns(db, entry.assignment_id, user.id)
-        if entry.status == JournalStatus.APPROVED:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST,
-                "Tasdiqlangan kundalikni amaliyot rahbari o'zgartira olmaydi",
-            )
+    _assert_can_regrade(entry.status == JournalStatus.APPROVED, user)
     entry.status = JournalStatus.APPROVED
     entry.approved_by_id = user.id
     entry.approved_at = datetime.now(UTC)
@@ -914,11 +863,7 @@ async def supervisor_reject_journal(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Kundalik topilmadi")
     if user.role == UserRole.SUPERVISOR:
         await _check_supervisor_owns(db, entry.assignment_id, user.id)
-        if entry.status == JournalStatus.APPROVED:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST,
-                "Tasdiqlangan kundalikni amaliyot rahbari o'zgartira olmaydi",
-            )
+    _assert_can_regrade(entry.status == JournalStatus.APPROVED, user)
     data = payload.model_dump()
     entry.status = JournalStatus.REJECTED
     entry.rejection_reason = data["rejection_reason"]
@@ -946,13 +891,9 @@ async def supervisor_reject_journal(
     return items[0]
 
 
-async def admin_revert_journal(
-    db: AsyncSession, entry_id: UUID, user: User
-) -> dict[str, Any]:
-    if user.role not in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "Faqat administrator tasdiqni bekor qila oladi"
-        )
+async def admin_revert_journal(db: AsyncSession, entry_id: UUID, user: User) -> dict[str, Any]:
+    if user.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, GRADE_LOCKED_DETAIL)
     entry = await db.get(JournalEntry, entry_id)
     if not entry:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Kundalik topilmadi")
@@ -1052,9 +993,7 @@ async def student_update_lesson_analysis(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Dars tahlili topilmadi")
     await _check_student_owns(db, analysis.assignment_id, user.id)
     if analysis.status == JournalStatus.APPROVED:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "Tasdiqlangan tahlilni o'zgartirib bo'lmaydi"
-        )
+        raise HTTPException(status.HTTP_409_CONFLICT, "Tasdiqlangan tahlilni o'zgartirib bo'lmaydi")
 
     data = payload.model_dump(exclude_unset=True)
     if data.get("attachments") is not None:
@@ -1092,11 +1031,7 @@ async def supervisor_approve_lesson_analysis(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Dars tahlili topilmadi")
     if user.role == UserRole.SUPERVISOR:
         await _check_supervisor_owns(db, analysis.assignment_id, user.id)
-        if analysis.status == JournalStatus.APPROVED:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST,
-                "Tasdiqlangan dars tahlilini amaliyot rahbari o'zgartira olmaydi",
-            )
+    _assert_can_regrade(analysis.status == JournalStatus.APPROVED, user)
     analysis.status = JournalStatus.APPROVED
     analysis.approved_by_id = user.id
     analysis.approved_at = datetime.now(UTC)
@@ -1130,11 +1065,7 @@ async def supervisor_reject_lesson_analysis(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Dars tahlili topilmadi")
     if user.role == UserRole.SUPERVISOR:
         await _check_supervisor_owns(db, analysis.assignment_id, user.id)
-        if analysis.status == JournalStatus.APPROVED:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST,
-                "Tasdiqlangan dars tahlilini amaliyot rahbari o'zgartira olmaydi",
-            )
+    _assert_can_regrade(analysis.status == JournalStatus.APPROVED, user)
     data = payload.model_dump()
     analysis.status = JournalStatus.REJECTED
     analysis.rejection_reason = data["rejection_reason"]
@@ -1165,10 +1096,8 @@ async def supervisor_reject_lesson_analysis(
 async def admin_revert_lesson_analysis(
     db: AsyncSession, analysis_id: UUID, user: User
 ) -> dict[str, Any]:
-    if user.role not in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "Faqat administrator tasdiqni bekor qila oladi"
-        )
+    if user.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, GRADE_LOCKED_DETAIL)
     analysis = await db.get(LessonAnalysis, analysis_id)
     if not analysis:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Dars tahlili topilmadi")
@@ -1192,9 +1121,7 @@ async def admin_revert_lesson_analysis(
 # ─── Summary ────────────────────────────────────────────
 
 
-async def assignment_progress_summary(
-    db: AsyncSession, assignment_id: UUID
-) -> dict[str, Any]:
+async def assignment_progress_summary(db: AsyncSession, assignment_id: UUID) -> dict[str, Any]:
     """Biriktirish bo'yicha progress — topshiriqlar holati va jurnal/tahlil sonlari."""
     task_counts = (
         await db.execute(

@@ -416,6 +416,35 @@ async def super_admin_edit_day(
     return AttendanceDayDetail.model_validate(result)
 
 
+@router.delete(
+    "/days/{day_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Super Admin: xato davomat kunini o'chirish (bekor qilish)",
+)
+async def super_admin_delete_day(
+    day_id: UUID,
+    request: Request,
+    reason: str = Query(..., min_length=3, max_length=500, description="O'chirish sababi"),
+    *,
+    db: SessionDep,
+    user: RequireSuperAdmin,
+) -> None:
+    """Bitta kunni o'chiradi (masalan sanadan oldin adashib yashil qilingan). Boshqa kunlarga
+    ta'sir qilmaydi. Amal audit jurnaliga eski holat va sabab bilan yoziladi."""
+    snapshot = await svc.super_admin_delete_day(db, day_id)
+    await audit.log(
+        db,
+        actor=user,
+        action="delete",
+        entity_type="attendance_day",
+        entity_id=day_id,
+        summary=f"Davomat kuni o'chirildi ({snapshot['date']}, {snapshot['status']})",
+        metadata={"before": snapshot, "reason": reason},
+        request=request,
+    )
+    await db.commit()
+
+
 # ─── Super Admin: sana oralig'i / oy ───────────────────────
 
 

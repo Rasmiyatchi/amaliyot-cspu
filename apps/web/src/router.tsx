@@ -53,6 +53,10 @@ const admin = {
   documents: lazyPage(() => import("@/routes/dashboard/admin/documents"), "DocumentsPage"),
   reports: lazyPage(() => import("@/routes/dashboard/admin/reports"), "ReportsPage"),
   records: lazyPage(() => import("@/routes/dashboard/admin/records"), "RecordsPage"),
+  pendingReviews: lazyPage(
+    () => import("@/routes/dashboard/admin/pending-reviews"),
+    "PendingReviewsPage",
+  ),
   contracts: lazyPage(() => import("@/routes/dashboard/admin/contracts"), "ContractsPage"),
   applications: lazyPage(
     () => import("@/routes/dashboard/admin/applications"),
@@ -166,6 +170,7 @@ export const router = createBrowserRouter([
                   { path: "documents", lazy: admin.documents },
                   { path: "reports", lazy: admin.reports },
                   { path: "records", lazy: admin.records },
+                  { path: "pending-reviews", lazy: admin.pendingReviews },
                 ],
               },
 

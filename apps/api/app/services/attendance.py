@@ -818,6 +818,32 @@ def _validate_times(
     return ci, co
 
 
+async def super_admin_delete_day(db: AsyncSession, day_id: UUID) -> dict[str, Any]:
+    """Super admin: bitta davomat kunini butunlay o'chiradi (xato yozilgan yozuvni bekor qilish).
+
+    Masalan talaba amaliyot sanasidan oldin adashib "Keldim" bosib yashil qilib yuborgan bo'lsa.
+    Faqat shu kun o'chadi — boshqa kunlarga TEGMAYDI (har kun alohida yozuv). Kundagi event'lar
+    (check-in/out) va override tarixi FK ON DELETE CASCADE bilan birga o'chadi. Keyin shu sana
+    uchun talaba qaytadan "Keldim" bossa, kun yangidan yaraladi.
+
+    Qaytaradi: o'chirishdan oldingi holat (audit uchun).
+    """
+    day = await db.get(AttendanceDay, day_id)
+    if day is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Kun topilmadi")
+    snapshot = {
+        "assignment_id": str(day.assignment_id),
+        "date": day.date.isoformat(),
+        "status": day.status.value,
+        "check_in_at": day.check_in_at.isoformat() if day.check_in_at else None,
+        "check_out_at": day.check_out_at.isoformat() if day.check_out_at else None,
+        "note": day.note,
+    }
+    await db.delete(day)
+    await db.flush()
+    return snapshot
+
+
 async def super_admin_set_day(
     db: AsyncSession,
     *,

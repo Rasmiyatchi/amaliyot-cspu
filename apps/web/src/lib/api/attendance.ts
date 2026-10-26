@@ -211,6 +211,16 @@ export function useSetAttendanceDay() {
   });
 }
 
+/** Xato davomat kunini o'chirish (super_admin) — sabab majburiy; boshqa kunlarga tegmaydi. */
+export function useDeleteAttendanceDay() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: UUID; reason: string }) =>
+      api.delete(`v1/attendance/days/${id}?reason=${encodeURIComponent(reason)}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: attendanceKeys.all }),
+  });
+}
+
 /** A4 — mavjud kunni id bo'yicha yangilash (super_admin). */
 export function useUpdateAttendanceDay() {
   const qc = useQueryClient();

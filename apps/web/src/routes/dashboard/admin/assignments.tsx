@@ -53,6 +53,7 @@ import {
 } from "@/components/ui/table";
 import {
   downloadAssignmentsCsv,
+  useAssignment,
   useAssignments,
   type AssignmentFilters,
 } from "@/lib/api/assignments";
@@ -81,6 +82,10 @@ export function AssignmentsPage() {
   const [page, setPage] = useState(1);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [selected, setSelected] = useState<PracticeAssignment | null>(null);
+  // Baholanmagan ro'yxatdan deep-link: ?open=<assignment_id>&tab=grade&task=<task_id>
+  const [pendingOpenId, setPendingOpenId] = useState<string | null>(null);
+  const [detailInit, setDetailInit] = useState<{ tab?: "tasks" | "grade"; taskId?: string }>({});
+  const openQ = useAssignment(pendingOpenId);
   const pageSize = 20;
   // Ommaviy amallar: tanlangan biriktirishlar (sahifalar bo'ylab saqlanadi, filtr o'zgarsa tozalanadi)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -118,6 +123,37 @@ export function AssignmentsPage() {
       { replace: true },
     );
   }, [searchParams, setSearchParams]);
+
+  // Baholanmagan ro'yxatdan kelgan deep-link'ni bir marta o'qiymiz
+  useEffect(() => {
+    const open = searchParams.get("open");
+    if (!open) return;
+    const tabParam = searchParams.get("tab");
+    const taskParam = searchParams.get("task");
+    setPendingOpenId(open);
+    setDetailInit({
+      tab: tabParam === "grade" ? "grade" : "tasks",
+      taskId: taskParam ?? undefined,
+    });
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("open");
+        next.delete("tab");
+        next.delete("task");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [searchParams, setSearchParams]);
+
+  // So'ralgan biriktirish yuklangach — detal oynasini ochamiz
+  useEffect(() => {
+    if (pendingOpenId && openQ.data && openQ.data.id === pendingOpenId) {
+      setSelected(openQ.data);
+      setPendingOpenId(null);
+    }
+  }, [pendingOpenId, openQ.data]);
 
   const [exporting, setExporting] = useState(false);
   const handleExport = async () => {
@@ -586,7 +622,12 @@ export function AssignmentsPage() {
       />
       <AssignmentDetailDialog
         assignment={selected}
-        onClose={() => setSelected(null)}
+        initialTab={detailInit.tab}
+        initialTaskId={detailInit.taskId ?? null}
+        onClose={() => {
+          setSelected(null);
+          setDetailInit({});
+        }}
       />
     </div>
   );

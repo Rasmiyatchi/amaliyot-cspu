@@ -66,25 +66,40 @@ import {
 } from "@/lib/api/tasks";
 import type { PracticeAssignment, Task, TaskCategory } from "@/lib/api/types";
 
+type DetailTab = "tasks" | "journal" | "analyses" | "grade";
+
 type Props = {
   assignment: PracticeAssignment | null;
   onClose: () => void;
+  /** Baholanmagan ro'yxatdan ochilganda: qaysi tab va qaysi topshiriq darhol ochilsin */
+  initialTab?: DetailTab;
+  initialTaskId?: string | null;
 };
 
-type DetailTab = "tasks" | "journal" | "analyses" | "grade";
-
-export function AssignmentDetailDialog({ assignment, onClose }: Props) {
+export function AssignmentDetailDialog({ assignment, onClose, initialTab, initialTaskId }: Props) {
   if (!assignment) return null;
   // `key` — boshqa biriktirish ochilganda tab, tanlangan topshiriq va dialog holatlari tozalanadi
-  return <AssignmentDetailBody key={assignment.id} initial={assignment} onClose={onClose} />;
+  return (
+    <AssignmentDetailBody
+      key={assignment.id}
+      initial={assignment}
+      onClose={onClose}
+      initialTab={initialTab}
+      initialTaskId={initialTaskId}
+    />
+  );
 }
 
 function AssignmentDetailBody({
   initial,
   onClose,
+  initialTab,
+  initialTaskId,
 }: {
   initial: PracticeAssignment;
   onClose: () => void;
+  initialTab?: DetailTab;
+  initialTaskId?: string | null;
 }) {
   const { t } = useTranslation();
   const assignmentId = initial.id;
@@ -107,8 +122,8 @@ function AssignmentDetailBody({
   const approveAnalysis = useApproveLessonAnalysis();
   const rejectAnalysis = useRejectLessonAnalysis();
 
-  const [tab, setTab] = useState<DetailTab>("tasks");
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [tab, setTab] = useState<DetailTab>(initialTab ?? "tasks");
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(initialTaskId ?? null);
   const selectedTask = tasks?.find((item) => item.id === selectedTaskId) ?? null;
   const [addTasksOpen, setAddTasksOpen] = useState(false);
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);

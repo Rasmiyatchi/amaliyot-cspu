@@ -6,6 +6,7 @@ import {
   MapPin,
   Pencil,
   ShieldCheck,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { useState } from "react";
@@ -27,6 +28,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { PromptDialog } from "@/components/ui/prompt-dialog";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { dateLocale } from "@/i18n";
@@ -34,6 +36,7 @@ import {
   useApproveDay,
   useAttendanceDay,
   useAttendanceOverrides,
+  useDeleteAttendanceDay,
   useRejectDay,
 } from "@/lib/api/attendance";
 import type { AttendanceDay } from "@/lib/api/types";
@@ -73,6 +76,8 @@ export function DayDetailDialog({ day, onClose }: Props) {
 
   const approve = useApproveDay();
   const reject = useRejectDay();
+  const deleteDay = useDeleteAttendanceDay();
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   if (!day) return null;
 
@@ -163,6 +168,14 @@ export function DayDetailDialog({ day, onClose }: Props) {
                 <Button variant="outline" onClick={() => setOverrideOpen(true)}>
                   <ShieldCheck className="h-4 w-4" />
                   {t("attendanceDayDetailDialog.overrideButton")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="text-destructive hover:bg-destructive/10"
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  {t("attendanceDayDetailDialog.deleteDay")}
                 </Button>
               </>
             )}
@@ -344,6 +357,32 @@ export function DayDetailDialog({ day, onClose }: Props) {
         target={editOpen ? { kind: "day", day } : null}
         onClose={() => setEditOpen(false)}
         onSaved={close}
+      />
+      <PromptDialog
+        open={deleteOpen}
+        title={t("attendanceDayDetailDialog.deleteTitle")}
+        description={t("attendanceDayDetailDialog.deleteDesc", {
+          date: day.date,
+          name: day.student_full_name ?? "—",
+        })}
+        label={t("attendanceDayDetailDialog.deleteReasonLabel")}
+        placeholder={t("attendanceDayDetailDialog.deleteReasonPlaceholder")}
+        confirmText={t("attendanceDayDetailDialog.deleteConfirm")}
+        variant="destructive"
+        minLength={3}
+        maxLength={500}
+        isPending={deleteDay.isPending}
+        onConfirm={async (reason) => {
+          try {
+            await deleteDay.mutateAsync({ id: day.id, reason });
+            toast.success(t("attendanceDayDetailDialog.deletedToast"));
+            setDeleteOpen(false);
+            close();
+          } catch (e) {
+            toast.error(describeRequestError(e, t));
+          }
+        }}
+        onClose={() => setDeleteOpen(false)}
       />
     </>
   );
