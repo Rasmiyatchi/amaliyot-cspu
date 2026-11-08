@@ -44,6 +44,23 @@ class User(UUIDMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # Asosiy administrator (ROOT) — yagona, maxsus himoyalangan (TZ item 10).
+    # Oddiy super_admin ham ROOT'ni bloklay/o'chira/huquqini o'zgartira olmaydi.
+    is_root: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="false",
+        index=True,
+        comment="Asosiy administrator — himoyalangan, boshqaruv interfeysidan o'chirilmaydi",
+    )
+    # Ushbu hisobni kim yaratgani (admin yaratilganda). Eski yozuvlarda NULL —
+    # noma'lum yaratuvchi uchun taxminiy qiymat kiritilmaydi.
+    created_by_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        comment="Ushbu foydalanuvchini yaratgan admin",
+    )
+
     # Force change password on next login (avto-generatsiyalangan parol uchun)
     must_change_password: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", index=True

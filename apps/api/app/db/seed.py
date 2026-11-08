@@ -54,6 +54,7 @@ async def ensure_super_admin(db: AsyncSession) -> None:
         password_hash=hash_password(settings.SUPERADMIN_PASSWORD),
         role=UserRole.SUPER_ADMIN,
         is_active=True,
+        is_root=True,  # Asosiy administrator (ROOT) — TZ item 10
         first_name="Super",
         last_name="Admin",
     )

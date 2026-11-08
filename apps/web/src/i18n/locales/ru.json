@@ -198,6 +198,7 @@
     "newAdmin": "Новый администратор",
     "roleAdmin": "Админ",
     "roleSuperAdmin": "Супер Админ",
+    "rootBadge": "Главный (ROOT)",
     "searchPlaceholder": "Поиск (логин или Ф.И.О.)",
     "statusActive": "Активен",
     "statusBlocked": "Заблокирован",
