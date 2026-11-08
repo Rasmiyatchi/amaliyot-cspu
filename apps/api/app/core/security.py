@@ -76,12 +76,18 @@ def _create_token(
     return token, jti
 
 
-def create_access_token(user_id: UUID, role: str) -> tuple[str, str]:
+def create_access_token(
+    user_id: UUID, role: str, session_id: UUID | None = None
+) -> tuple[str, str]:
+    extra: dict[str, Any] = {"role": role}
+    if session_id is not None:
+        # Sessiya identifikatori — sessiya bekor qilinsa bu access token ham rad etiladi.
+        extra["sid"] = str(session_id)
     return _create_token(
         subject=user_id,
         token_type=TokenType.ACCESS,
         expires_delta=timedelta(minutes=settings.JWT_ACCESS_TTL_MIN),
-        extra_claims={"role": role},
+        extra_claims=extra,
     )
 
 

@@ -18,8 +18,14 @@ class RefreshToken(UUIDMixin, TimestampMixin, Base):
     # Token'ning SHA-256 hash'i — plaintext saqlamaymiz
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
 
+    # Sessiya identifikatori — rotation (refresh) davomida barqaror qoladi (TZ item 11).
+    # Access token ham shu `sid`'ni ko'taradi; sessiya bekor qilinsa access token ham rad etiladi.
+    session_id: Mapped[UUID | None] = mapped_column(nullable=True, index=True)
+
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Oxirgi faollik (refresh paytida yangilanadi) — sessiyalar ro'yxati uchun.
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # Rotation chain — qaysi tokenga almashtirildi
     replaced_by_id: Mapped[UUID | None] = mapped_column(

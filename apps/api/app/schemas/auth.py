@@ -89,3 +89,20 @@ class ProfileUpdateRequest(BaseModel):
     middle_name: str | None = Field(None, max_length=100)
     email: EmailStr | None = None
     phone: str | None = Field(None, max_length=32)
+
+
+class SessionRead(BaseModel):
+    """Faol sessiya (qurilma) — TZ item 11."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    session_id: UUID
+    user_agent: str | None = None
+    ip_address: str | None = None
+    created_at: datetime
+    last_used_at: datetime
+    is_current: bool = False
+
+
+class RevokeResult(BaseModel):
+    revoked: int

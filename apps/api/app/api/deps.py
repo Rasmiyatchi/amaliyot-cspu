@@ -14,7 +14,7 @@ from app.db.session import SessionDep
 from app.models.enums import UserRole
 from app.models.user import User
 from app.services.access_restriction import raise_if_restricted
-from app.services.auth import must_change_password_now
+from app.services.auth import must_change_password_now, session_is_active
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=True)
 
@@ -60,6 +60,17 @@ async def get_current_user(
     user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if not user or not user.is_active:
         raise credentials_exc
+
+    # Sessiya bekor qilingan bo'lsa — access token ham rad etiladi (TZ item 11).
+    # Eski (sid'siz) tokenlar muddati tugaguncha ishlaydi — deploy'da hech kim chiqmaydi.
+    sid = payload.get("sid")
+    if sid:
+        try:
+            session_uuid = UUID(sid)
+        except ValueError as e:
+            raise credentials_exc from e
+        if not await session_is_active(db, user.id, session_uuid):
+            raise credentials_exc
 
     if (
         user.must_change_password

@@ -3635,6 +3635,17 @@
     "directions": "Yo'lni ko'rsatish",
     "tip": "GPS bino ichida sust ishlashi mumkin: oynaga yaqinroq boring, Wi-Fi va joylashuvni yoqing. Ko'k doira — tashkilot hududi, nuqta — siz."
   },
+  "sessions": {
+    "title": "Faol sessiyalar",
+    "hint": "Hisobingizga kirilgan qurilmalar. Notanish sessiyani uzsangiz, u qurilma qayta login qilishga majbur bo'ladi.",
+    "current": "Joriy",
+    "revoke": "Uzish",
+    "revokeOthers": "Boshqalarini uzish",
+    "unknownDevice": "Noma'lum qurilma",
+    "lastUsed": "Oxirgi faollik: {{date}}",
+    "revokedToast": "Sessiya uzildi",
+    "revokedOthersToast": "{{count}} ta sessiya uzildi"
+  },
   "pendingReviews": {
     "title": "Baholanmagan ishlar",
     "subtitle": "Tekshiruvni kutayotgan topshiriq, kundalik va dars tahlillari",

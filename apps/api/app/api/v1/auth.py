@@ -1,6 +1,7 @@
 """Auth endpoints: /login, /refresh, /logout, /me + profile + password + avatar."""
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import (
     APIRouter,
@@ -14,7 +15,7 @@ from fastapi import (
 )
 from sqlalchemy.exc import IntegrityError
 
-from app.api.deps import CurrentUser
+from app.api.deps import CurrentUser, RequireAdmin
 from app.core.config import settings
 from app.core.security import hash_password_async, verify_password_async
 from app.db.session import SessionDep
@@ -25,6 +26,8 @@ from app.schemas.auth import (
     ForceChangePasswordRequest,
     LoginRequest,
     ProfileUpdateRequest,
+    RevokeResult,
+    SessionRead,
     TokenResponse,
     UserMeResponse,
 )
@@ -33,9 +36,13 @@ from app.services.auth import (
     authenticate,
     enforce_device_binding,
     issue_tokens_for,
+    list_sessions,
     must_change_password_now,
     refresh_tokens,
     revoke_all_refresh_tokens,
+    revoke_other_sessions,
+    revoke_session,
+    session_id_for_token,
 )
 from app.services.auth import (
     logout as logout_service,
@@ -144,6 +151,73 @@ async def logout(
 ) -> None:
     await logout_service(db, rt)
     _clear_refresh_cookie(response)
+
+
+# ─── Faol sessiyalar (qurilmalar) boshqaruvi — TZ item 11 (admin profillari) ──────
+
+
+@router.get("/sessions", response_model=list[SessionRead], summary="Faol sessiyalar")
+async def list_my_sessions(
+    db: SessionDep,
+    user: RequireAdmin,
+    rt: Annotated[str | None, Cookie()] = None,
+) -> list[SessionRead]:
+    items = await list_sessions(db, user.id, rt)
+    return [SessionRead.model_validate(i) for i in items]
+
+
+@router.post(
+    "/sessions/revoke-others",
+    response_model=RevokeResult,
+    summary="Joriydan boshqa barcha sessiyalarni uzish",
+)
+async def revoke_other_my_sessions(
+    request: Request,
+    db: SessionDep,
+    user: RequireAdmin,
+    rt: Annotated[str | None, Cookie()] = None,
+) -> RevokeResult:
+    current_sid = await session_id_for_token(db, rt)
+    count = await revoke_other_sessions(db, user.id, current_sid)
+    await audit.log(
+        db,
+        actor=user,
+        action="delete",
+        entity_type="session",
+        entity_id=user.id,
+        summary=f"Boshqa sessiyalar uzildi: {count} ta",
+        metadata={"revoked": count, "scope": "others"},
+        request=request,
+    )
+    await db.commit()
+    return RevokeResult(revoked=count)
+
+
+@router.post(
+    "/sessions/{session_id}/revoke",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Bitta sessiyani uzish",
+)
+async def revoke_my_session(
+    session_id: UUID,
+    request: Request,
+    db: SessionDep,
+    user: RequireAdmin,
+) -> None:
+    count = await revoke_session(db, user.id, session_id)
+    if count == 0:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sessiya topilmadi")
+    await audit.log(
+        db,
+        actor=user,
+        action="delete",
+        entity_type="session",
+        entity_id=user.id,
+        summary="Sessiya uzildi",
+        metadata={"session_id": str(session_id), "revoked": count},
+        request=request,
+    )
+    await db.commit()
 
 
 async def _me_response(db: SessionDep, user: User) -> UserMeResponse:
