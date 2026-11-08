@@ -76,6 +76,9 @@ async def list_days(
     elif user.role == UserRole.ADMIN and user.faculty_id:
         faculty_id = user.faculty_id
 
+    # Item 1/2: talaba va supervizor bekor qilingan/arxivlangan amaliyot kunlarini ko'rmaydi.
+    hide_inactive = user.role in (UserRole.STUDENT, UserRole.SUPERVISOR)
+
     offset = (page - 1) * page_size
     items, total = await svc.list_days(
         db,
@@ -93,6 +96,7 @@ async def list_days(
         supervisor_user_id=supervisor_user_id,
         academic_year_id=academic_year_id,
         semester=semester,
+        hide_inactive=hide_inactive,
     )
     return Paginated(
         items=[AttendanceDayRead.model_validate(i) for i in items],

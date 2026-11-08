@@ -1205,6 +1205,18 @@ def _faculty_scope(stmt: Select[Any], faculty_id: UUID) -> Select[Any]:
     )
 
 
+def _exclude_cancelled_archived(stmt: Any) -> Any:
+    """Bekor qilingan yoki arxivlangan amaliyotga tegishli yozuvlarni chiqarib tashlaydi.
+
+    Item 1/2: bunday yozuvlar talaba va supervizordan yashiriladi (DBda saqlanadi,
+    faqat adminlar ko'radi). `stmt` PracticeAssignment bilan join qilingan bo'lishi kerak.
+    """
+    return stmt.where(
+        PracticeAssignment.status != AssignmentStatus.CANCELLED,
+        PracticeAssignment.is_archived.is_(False),
+    )
+
+
 async def list_days(
     db: AsyncSession,
     offset: int,
@@ -1222,11 +1234,15 @@ async def list_days(
     supervisor_user_id: UUID | None = None,
     academic_year_id: UUID | None = None,
     semester: Any | None = None,
+    hide_inactive: bool = False,
 ) -> tuple[list[dict[str, Any]], int]:
     # O'tgan qolib ketgan kunlarni avto-qizil qilish (global variant throttle bilan)
     await sync_missed_attendance_days(db, assignment_id=assignment_id, student_id=student_id)
 
     stmt = _base_day_select()
+
+    if hide_inactive:
+        stmt = _exclude_cancelled_archived(stmt)
 
     if assignment_id:
         stmt = stmt.where(AttendanceDay.assignment_id == assignment_id)
@@ -1328,6 +1344,10 @@ async def assert_day_visible_to(db: AsyncSession, day_id: UUID, user: User) -> N
             base = _faculty_scope(base, user.faculty_id)
     else:
         raise not_found
+
+    # Item 1/2: talaba va supervizor bekor qilingan/arxivlangan amaliyot kunini ocha olmaydi.
+    if user.role in (UserRole.STUDENT, UserRole.SUPERVISOR):
+        base = _exclude_cancelled_archived(base)
 
     if (await db.execute(base)).scalar_one_or_none() is None:
         raise not_found

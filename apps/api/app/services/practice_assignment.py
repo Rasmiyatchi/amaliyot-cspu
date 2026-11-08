@@ -710,6 +710,13 @@ async def list_my_assignments(
     else:
         return []
 
+    # Item 1/2: bekor qilingan va arxivlangan amaliyotlar talaba/supervizor
+    # profilida ko'rinmaydi (ma'lumot DBda saqlanadi, faqat adminlar ko'radi).
+    stmt = stmt.where(
+        PracticeAssignment.status != AssignmentStatus.CANCELLED,
+        PracticeAssignment.is_archived.is_(False),
+    )
+
     # O'quv yili filtrasiyasi
     if academic_year_id and academic_year_id.lower() != "all":
         try:
