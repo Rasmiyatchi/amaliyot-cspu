@@ -1,5 +1,6 @@
-"""FinalReport service — submit/review/list."""
+"""FinalReport service — submit/review/list/delete."""
 
+import contextlib
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -15,7 +16,7 @@ from app.models.practice_assignment import PracticeAssignment
 from app.models.practice_type import PracticeType
 from app.models.student import Student
 from app.models.user import User
-from app.services.uploads import clean_client_attachments
+from app.services.uploads import clean_client_attachments, is_owned_by, uploads_path
 
 
 def _row_to_dict(
@@ -352,6 +353,63 @@ async def revert_report(
     await db.commit()
     await db.refresh(fr)
     return await _hydrate(db, fr)
+
+
+async def delete_report(
+    db: AsyncSession,
+    user: User,
+    report_id: UUID,
+) -> dict[str, Any]:
+    """Talaba o'z hisobotini faqat 'Kutilmoqda' (submitted) holatida o'chiradi.
+
+    Item 12: tasdiqlangan yoki rad etilgan hisobotni talaba o'chira olmaydi.
+    Holat server tomonida qayta tekshiriladi; fayl diskdan best-effort o'chiriladi.
+    """
+    if user.role != UserRole.STUDENT:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Faqat talaba o'z hisobotini o'chira oladi"
+        )
+
+    fr = await db.get(FinalReport, report_id)
+    if not fr:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Hisobot topilmadi")
+
+    # Egalik: hisobot shu talabaning biriktirishiga tegishli bo'lishi shart.
+    asn = await db.get(PracticeAssignment, fr.assignment_id)
+    student = (
+        await db.execute(select(Student).where(Student.user_id == user.id))
+    ).scalar_one_or_none()
+    if not asn or not student or student.id != asn.student_id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Bu hisobot sizga tegishli emas")
+
+    # Server tomonida holat qayta tekshiriladi — faqat 'Kutilmoqda'.
+    if fr.status != FinalReportStatus.SUBMITTED:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Faqat 'Kutilmoqda' holatidagi hisobotni o'chirish mumkin",
+        )
+
+    att = fr.file_attachment if isinstance(fr.file_attachment, dict) else None
+    snap = {
+        "assignment_id": str(fr.assignment_id),
+        "title": fr.title,
+        "status": fr.status.value,
+        "file_name": (att or {}).get("name"),
+    }
+
+    await db.delete(fr)
+    await db.commit()
+
+    # Faylni diskdan ham o'chiramiz (best effort) — faqat talabaning o'z papkasida.
+    if att:
+        with contextlib.suppress(Exception):
+            owner = str(att.get("uploaded_by_id") or user.id)
+            if is_owned_by(str(att.get("path", "")), owner):
+                path = uploads_path(att.get("path", ""))
+                if path.exists():
+                    path.unlink()
+
+    return snap
 
 
 async def is_archive_unlocked(db: AsyncSession, assignment_id: UUID) -> bool:

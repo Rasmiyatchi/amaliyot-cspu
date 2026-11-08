@@ -110,6 +110,31 @@ async def review(
     return FinalReportRead.model_validate(item)
 
 
+@router.delete(
+    "/{report_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Talaba: o'z hisobotini o'chirish (faqat 'Kutilmoqda' holatida)",
+)
+async def delete_report(
+    report_id: UUID,
+    request: Request,
+    db: SessionDep,
+    user: CurrentUser,
+) -> None:
+    snap = await svc.delete_report(db, user, report_id)
+    await audit.log(
+        db,
+        actor=user,
+        action="delete",
+        entity_type="final_report",
+        entity_id=report_id,
+        summary=f"Talaba yakuniy hisobotni o'chirdi: {snap.get('title') or '—'}",
+        metadata=snap,
+        request=request,
+    )
+    await db.commit()
+
+
 @router.post(
     "/{report_id}/revert",
     response_model=FinalReportRead,

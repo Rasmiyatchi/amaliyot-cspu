@@ -1,4 +1,13 @@
-import { CheckCircle2, Clock, Download, FileText, Loader2, Upload, XCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock,
+  Download,
+  FileText,
+  Loader2,
+  Trash2,
+  Upload,
+  XCircle,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -8,10 +17,12 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { uploadStandaloneFile } from "@/lib/api/documents";
 import {
+  useDeleteFinalReport,
   useFinalReportForAssignment,
   useSubmitFinalReport,
   type FinalReportStatus,
@@ -55,10 +66,12 @@ export function FinalReportCard({ assignmentId }: { assignmentId: UUID }) {
   const { t } = useTranslation();
   const { data: report, isPending } = useFinalReportForAssignment(assignmentId);
   const submit = useSubmitFinalReport();
+  const del = useDeleteFinalReport();
   const [title, setTitle] = useState(() => t("studentFinalReportCard.title"));
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [uploading, setUploading] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const handleFile = async (file: File) => {
@@ -107,8 +120,21 @@ export function FinalReportCard({ assignmentId }: { assignmentId: UUID }) {
     }
   };
 
+  const handleDelete = async () => {
+    if (!report) return;
+    try {
+      await del.mutateAsync(report.id);
+      toast.success(t("studentFinalReportCard.toasts.deleted"));
+      setConfirmDelete(false);
+    } catch (e) {
+      toast.error(describeRequestError(e, t));
+    }
+  };
+
   const isApproved = report?.status === "approved";
   const canResubmit = !report || report.status === "rejected";
+  // Faqat "Kutilmoqda" (submitted) holatidagi hisobotni talaba o'chira oladi (TZ item 12).
+  const canDelete = report?.status === "submitted";
   const busy = submit.isPending || uploading;
 
   return (
@@ -171,8 +197,37 @@ export function FinalReportCard({ assignmentId }: { assignmentId: UUID }) {
                 </AlertDescription>
               </Alert>
             )}
+
+            {canDelete && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-dashed border-border p-2">
+                <span className="text-xs text-muted-foreground">
+                  {t("studentFinalReportCard.deleteHint")}
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="shrink-0 text-destructive"
+                  onClick={() => setConfirmDelete(true)}
+                  disabled={del.isPending}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  {t("studentFinalReportCard.delete")}
+                </Button>
+              </div>
+            )}
           </div>
         )}
+
+        <ConfirmDialog
+          open={confirmDelete}
+          variant="destructive"
+          title={t("studentFinalReportCard.deleteConfirmTitle")}
+          description={t("studentFinalReportCard.deleteConfirmDesc")}
+          confirmText={t("studentFinalReportCard.delete")}
+          isPending={del.isPending}
+          onConfirm={() => void handleDelete()}
+          onClose={() => setConfirmDelete(false)}
+        />
 
         {!isPending && canResubmit && (
           <div className="space-y-3 border-t border-border pt-3">
