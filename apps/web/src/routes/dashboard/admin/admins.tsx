@@ -206,11 +206,18 @@ export function AdminsPage() {
                   </TableCell>
                   <TableCell className="font-mono text-sm">{a.username}</TableCell>
                   <TableCell>
-                    {a.role === "super_admin" ? (
-                      <Badge variant="default">{t("adminAdmins.roleSuperAdmin")}</Badge>
-                    ) : (
-                      <Badge variant="secondary">{t("adminAdmins.roleAdmin")}</Badge>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1">
+                      {a.role === "super_admin" ? (
+                        <Badge variant="default">{t("adminAdmins.roleSuperAdmin")}</Badge>
+                      ) : (
+                        <Badge variant="secondary">{t("adminAdmins.roleAdmin")}</Badge>
+                      )}
+                      {a.is_root && (
+                        <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-400">
+                          {t("adminAdmins.rootBadge")}
+                        </Badge>
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell>
                     {a.role === "super_admin" ? (
@@ -255,7 +262,7 @@ export function AdminsPage() {
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
-                      {a.id !== me.id && (
+                      {a.id !== me.id && !a.is_root && (
                         <Button
                           variant="ghost"
                           size="icon"

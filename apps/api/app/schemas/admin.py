@@ -87,8 +87,10 @@ class AdminRead(BaseModel):
     full_name: str
     role: UserRole
     is_active: bool
+    is_root: bool = False
     last_login_at: datetime | None
     created_at: datetime
+    created_by_name: str | None = None
     faculty_id: UUID | None = None
     faculty_name: str | None = None
     permissions: list[str] = Field(default_factory=list)

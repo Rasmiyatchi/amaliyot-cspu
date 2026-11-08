@@ -71,7 +71,7 @@ async def _audit(
 async def create_admin(
     data: AdminCreate, request: Request, db: SessionDep, user: RequireSuperAdmin
 ) -> AdminRead:
-    result = AdminRead.model_validate(await svc.create_admin(db, data))
+    result = AdminRead.model_validate(await svc.create_admin(db, data, created_by_id=user.id))
     await _audit(
         db,
         user,
@@ -109,7 +109,9 @@ async def update_admin_credentials(
     db: SessionDep,
     user: RequireSuperAdmin,
 ) -> AdminRead:
-    result = AdminRead.model_validate(await svc.update_credentials(db, admin_id, data))
+    result = AdminRead.model_validate(
+        await svc.update_credentials(db, admin_id, data, current_user_id=user.id)
+    )
     await _audit(
         db,
         user,

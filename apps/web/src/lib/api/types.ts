@@ -463,8 +463,10 @@ export type Admin = {
   full_name: string;
   role: "admin" | "super_admin";
   is_active: boolean;
+  is_root?: boolean;
   last_login_at: ISODateTime | null;
   created_at: ISODateTime;
+  created_by_name?: string | null;
   faculty_id?: UUID | null;
   faculty_name?: string | null;
   permissions?: string[];
