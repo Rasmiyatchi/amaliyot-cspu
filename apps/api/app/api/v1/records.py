@@ -171,12 +171,18 @@ async def baholash_qaydnomasi(
             status,
         ),
     )
+    # Imzo bloki (item 9): bo'lim boshlig'i sozlamadan, amaliyot rahbari —
+    # agar qaydnomadagi barcha qatorlar yagona supervizorga tegishli bo'lsa, avtomatik.
+    sup_names = {r["supervisor_name"] for r in rows if r.get("supervisor_name")}
+    signature_supervisor = next(iter(sup_names)) if len(sup_names) == 1 else None
     pdf_bytes = await asyncio.to_thread(
         pdf_svc.render_records_pdf,
         {
             "rows": rows,
             "app_name": settings.APP_NAME,
             "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "head_of_practice_name": settings.PRACTICE_DEPT_HEAD_NAME,
+            "supervisor_name": signature_supervisor,
         },
     )
     return Response(

@@ -23,6 +23,11 @@
     td.num, th.num { text-align: center; }
     tr:nth-child(even) td { background: #fafafe; }
     .empty { text-align: center; color: #888; padding: 24px; }
+    .signatures { margin-top: 34px; page-break-inside: avoid; }
+    .sig-block { margin-top: 20px; }
+    .sig-role { font-size: 10.5px; color: #333; margin-bottom: 22px; }
+    .sig-line { font-size: 11px; color: #1a1a2e; }
+    .sig-name { font-weight: 600; }
   </style>
 </head>
 <body>
@@ -69,5 +74,16 @@
       {% endfor %}
     </tbody>
   </table>
+
+  <div class="signatures">
+    <div class="sig-block">
+      <div class="sig-role">Talabalar amaliyoti bo'limi boshlig'i:</div>
+      <div class="sig-line">______________________&nbsp;&nbsp;<span class="sig-name">{{ head_of_practice_name }}</span></div>
+    </div>
+    <div class="sig-block">
+      <div class="sig-role">Amaliyot rahbari:</div>
+      <div class="sig-line">______________________&nbsp;&nbsp;<span class="sig-name">{{ supervisor_name or "" }}</span></div>
+    </div>
+  </div>
 </body>
 </html>
