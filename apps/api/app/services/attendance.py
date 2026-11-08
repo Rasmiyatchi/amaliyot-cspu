@@ -44,6 +44,7 @@ from app.models.organization import Organization
 from app.models.practice_assignment import PracticeAssignment
 from app.models.practice_type import PracticeType
 from app.models.student import Student
+from app.models.student_daily_hours import StudentDailyHours
 from app.models.supervisor import Supervisor
 from app.models.system_settings import SystemSettings
 from app.models.user import User
@@ -77,12 +78,23 @@ def today_uzb() -> date:
 # ─── Kunlik majburiy amaliyot vaqti ───────────────────────
 
 
-async def required_practice_minutes(db: AsyncSession, student_id: UUID) -> int:
-    """Talaba uchun "ketish" ochiladigan minimal vaqt (daqiqa).
+async def required_practice_minutes(db: AsyncSession, student_id: UUID, day: date) -> int:
+    """Talaba uchun shu KUNGA "ketish" ochiladigan minimal vaqt (daqiqa).
 
-    Talabaning individual qiymati bo'lsa — o'sha, aks holda umumiy sozlama. Sozlama keshdan
-    emas, bazadan o'qiladi: bir nechta API worker bo'lsa ham o'zgarish darhol amal qiladi.
+    Tartib (TZ item 5): shu sanaga individual soat (student_daily_hours) → talabaning
+    individual qiymati (students.min_practice_minutes) → umumiy sozlama → default.
+    Sozlama keshdan emas, bazadan o'qiladi: o'zgarish darhol amal qiladi.
     """
+    per_date = (
+        await db.execute(
+            select(StudentDailyHours.required_minutes).where(
+                StudentDailyHours.student_id == student_id,
+                StudentDailyHours.date == day,
+            )
+        )
+    ).scalar_one_or_none()
+    if per_date is not None:
+        return int(per_date)
     individual = (
         await db.execute(select(Student.min_practice_minutes).where(Student.id == student_id))
     ).scalar_one_or_none()
@@ -106,7 +118,8 @@ def format_practice_duration(minutes: int) -> str:
 
 async def _with_required(db: AsyncSession, day: dict[str, Any], student_id: UUID) -> dict[str, Any]:
     """Talabaga qaytariladigan kunga majburiy vaqtni qo'shadi (taymer shu qiymat bo'yicha)."""
-    day["required_minutes"] = await required_practice_minutes(db, student_id)
+    day_date = day.get("date") or today_uzb()
+    day["required_minutes"] = await required_practice_minutes(db, student_id, day_date)
     return day
 
 
@@ -532,8 +545,10 @@ async def student_check_out(
             "Bu kun qizil deb belgilangan — ketishni qayd etib bo'lmaydi",
         )
 
-    # Majburiy amaliyot vaqti: umumiy sozlama yoki talabaning individual qiymati
-    required_minutes = await required_practice_minutes(db, assignment.student_id)
+    # Majburiy amaliyot vaqti: shu kunga individual soat → talaba → umumiy sozlama
+    required_minutes = await required_practice_minutes(
+        db, assignment.student_id, attendance_day.date
+    )
     check_in_time = _as_utc(attendance_day.check_in_at or now)
     elapsed_seconds = (now - check_in_time).total_seconds()
     if elapsed_seconds < required_minutes * 60:

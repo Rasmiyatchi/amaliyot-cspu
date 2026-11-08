@@ -1,6 +1,6 @@
 """Student schemas — admin barcha maydonlarni ko'radi, hech narsa yashirilmaydi."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -191,3 +191,20 @@ class StudentPracticeHoursUpdate(BaseModel):
     """Talaba uchun individual kunlik majburiy vaqt. `null` — umumiy sozlamaga qaytarish."""
 
     min_practice_minutes: int | None = Field(..., ge=0, le=720)
+
+
+class StudentDailyHoursSet(BaseModel):
+    """Talaba uchun ma'lum sanaga individual majburiy vaqt (daqiqa)."""
+
+    required_minutes: int = Field(..., ge=0, le=720)
+    note: str | None = Field(None, max_length=500)
+
+
+class StudentDailyHoursRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    date: date
+    required_minutes: int
+    note: str | None = None
+    created_at: datetime

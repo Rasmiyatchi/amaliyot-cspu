@@ -38,6 +38,15 @@ export const studentKeys = {
   list: (filters: StudentFilters, page: number, pageSize: number) =>
     [...studentKeys.lists(), filters, page, pageSize] as const,
   detail: (id: UUID) => [...studentKeys.all, "detail", id] as const,
+  dailyHours: (id: UUID) => [...studentKeys.all, "daily-hours", id] as const,
+};
+
+export type StudentDailyHours = {
+  id: UUID;
+  date: string;
+  required_minutes: number;
+  note: string | null;
+  created_at: string;
 };
 
 function toQueryString(filters: StudentFilters, page: number, pageSize: number): string {
@@ -103,6 +112,47 @@ export function useUpdateStudentPracticeHours() {
         .patch(`v1/students/${id}/practice-hours`, { json: { min_practice_minutes: minutes } })
         .json<Student>(),
     onSuccess: onSaved,
+  });
+}
+
+/** Per-sana individual soat majburiyati (TZ item 5). */
+export function useStudentDailyHours(id: UUID | null) {
+  return useQuery({
+    queryKey: id ? studentKeys.dailyHours(id) : [],
+    enabled: !!id,
+    queryFn: () => api.get(`v1/students/${id}/daily-hours`).json<StudentDailyHours[]>(),
+  });
+}
+
+export function useSetStudentDailyHours() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      date,
+      required_minutes,
+      note,
+    }: {
+      id: UUID;
+      date: string;
+      required_minutes: number;
+      note?: string | null;
+    }) =>
+      api
+        .put(`v1/students/${id}/daily-hours/${date}`, { json: { required_minutes, note } })
+        .json<StudentDailyHours>(),
+    onSuccess: (_data, vars) =>
+      qc.invalidateQueries({ queryKey: studentKeys.dailyHours(vars.id) }),
+  });
+}
+
+export function useDeleteStudentDailyHours() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, date }: { id: UUID; date: string }) =>
+      api.delete(`v1/students/${id}/daily-hours/${date}`).then(() => undefined),
+    onSuccess: (_data, vars) =>
+      qc.invalidateQueries({ queryKey: studentKeys.dailyHours(vars.id) }),
   });
 }
 
