@@ -1,5 +1,6 @@
 """Students endpoints — list/get/create/update/delete (admin-only)."""
 
+from datetime import date
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -19,11 +20,14 @@ from app.schemas.student import (
     StudentBulkDeleteRequest,
     StudentBulkDeleteResult,
     StudentCreate,
+    StudentDailyHoursRead,
+    StudentDailyHoursSet,
     StudentPracticeHoursUpdate,
     StudentRead,
     StudentUpdate,
 )
 from app.services import audit_log as audit
+from app.services import student_daily_hours as svc_daily_hours
 from app.services.scoping import assert_faculty_scope, group_faculty_id, is_faculty_scoped
 from app.services.student import bulk_reset_devices as svc_bulk_reset_devices
 from app.services.student import create_student as svc_create_student
@@ -381,3 +385,86 @@ async def bulk_reset_devices(
         faculty_name=res.get("faculty_name"),
         group_name=res.get("group_name"),
     )
+
+
+# ─── Per-sana individual soat majburiyati (TZ item 5) ──────
+
+
+@router.get(
+    "/{id_}/daily-hours",
+    response_model=list[StudentDailyHoursRead],
+    summary="Admin: talabaning per-sana individual soat ro'yxati",
+)
+async def list_student_daily_hours(
+    id_: UUID, db: SessionDep, user: RequireStructureOrPractice
+) -> list[StudentDailyHoursRead]:
+    student = await svc_get_student(db, id_)
+    _check_faculty_access(user, student)
+    rows = await svc_daily_hours.list_for_student(db, id_)
+    return [StudentDailyHoursRead.model_validate(r) for r in rows]
+
+
+@router.put(
+    "/{id_}/daily-hours/{day}",
+    response_model=StudentDailyHoursRead,
+    summary="Admin: talaba uchun ma'lum sanaga individual soat belgilash",
+)
+async def set_student_daily_hours(
+    id_: UUID,
+    day: date,
+    payload: StudentDailyHoursSet,
+    request: Request,
+    db: SessionDep,
+    user: RequireStructureOrPractice,
+) -> StudentDailyHoursRead:
+    student = await svc_get_student(db, id_)
+    _check_faculty_access(user, student, "tahrirlash")
+    row = await svc_daily_hours.set_for_date(
+        db, id_, day, payload.required_minutes, payload.note, user.id
+    )
+    await audit.log(
+        db,
+        actor=user,
+        action="update",
+        entity_type="student",
+        entity_id=id_,
+        summary=f"Kunlik individual soat belgilandi ({day}): {student.get('full_name') or id_}",
+        metadata={
+            "date": str(day),
+            "required_minutes": payload.required_minutes,
+            "note": payload.note,
+        },
+        request=request,
+    )
+    await db.commit()
+    return StudentDailyHoursRead.model_validate(row)
+
+
+@router.delete(
+    "/{id_}/daily-hours/{day}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Admin: talaba uchun ma'lum sanadagi individual soatni bekor qilish",
+)
+async def delete_student_daily_hours(
+    id_: UUID,
+    day: date,
+    request: Request,
+    db: SessionDep,
+    user: RequireStructureOrPractice,
+) -> None:
+    student = await svc_get_student(db, id_)
+    _check_faculty_access(user, student, "tahrirlash")
+    removed = await svc_daily_hours.delete_for_date(db, id_, day)
+    if not removed:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Bu sana uchun individual soat yo'q")
+    await audit.log(
+        db,
+        actor=user,
+        action="delete",
+        entity_type="student",
+        entity_id=id_,
+        summary=f"Kunlik individual soat bekor qilindi ({day}): {student.get('full_name') or id_}",
+        metadata={"date": str(day)},
+        request=request,
+    )
+    await db.commit()

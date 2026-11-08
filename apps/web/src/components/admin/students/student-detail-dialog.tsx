@@ -10,6 +10,7 @@ import {
   type RestrictionPreset,
 } from "@/components/admin/access-restrictions/restriction-form-dialog";
 import { CredentialsSection } from "@/components/admin/credentials-section";
+import { DailyHoursSection } from "@/components/admin/students/daily-hours-section";
 import { PracticeHoursSection } from "@/components/admin/students/practice-hours-section";
 import { formatTashkentDateTime } from "@/components/attendance/attendance-date-utils";
 import { describeRequestError } from "@/components/attendance/request-error";
@@ -404,6 +405,11 @@ export function StudentDetailDialog({ student: row, onClose, onDeleted }: Props)
 
             {/* Kunlik majburiy amaliyot vaqti (individual yoki umumiy) */}
             <PracticeHoursSection key={`ph-${student.id}`} student={student} />
+
+            <Separator />
+
+            {/* Ma'lum sanalar uchun individual soat (TZ item 5) */}
+            <DailyHoursSection key={`dh-${student.id}`} student={student} />
 
             <Separator />
 

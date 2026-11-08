@@ -3584,6 +3584,15 @@
     "toastSaved": "Talaba uchun individual vaqt: {{duration}}",
     "toastReset": "Talaba umumiy sozlamaga qaytarildi"
   },
+  "dailyHours": {
+    "title": "Ma'lum sanalar uchun soat",
+    "hint": "Tanlangan sanada umumiy/individual sozlama o'rniga shu soat ishlatiladi. Boshqa kunlar o'zgarmaydi.",
+    "empty": "Individual sana belgilanmagan",
+    "dateLabel": "Sana",
+    "add": "Qo'shish",
+    "toastSaved": "Sana uchun individual soat saqlandi",
+    "toastRemoved": "Individual soat bekor qilindi"
+  },
   "loginPolicy": {
     "title": "Kirish: birinchi kirishda parol",
     "hint": "Yoqilgan bo'lsa, foydalanuvchi berilgan (login bilan bir xil) parol bilan birinchi marta kirganda yangi parol o'rnatishga majbur bo'ladi. O'chiq bo'lsa, u xohlasa \"Profilim\" sahifasidan o'zi o'zgartiradi — admin bergan parol ishlayveradi.",

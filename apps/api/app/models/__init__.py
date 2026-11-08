@@ -43,6 +43,7 @@ from app.models.practice_assignment import PracticeAssignment
 from app.models.practice_type import PracticeType
 from app.models.refresh_token import RefreshToken
 from app.models.student import Student
+from app.models.student_daily_hours import StudentDailyHours
 from app.models.supervisor import Supervisor, SupervisorOrganization
 from app.models.system_settings import SystemSettings
 from app.models.task import JournalEntry, LessonAnalysis, Task, TaskTemplate
@@ -94,6 +95,7 @@ __all__ = [
     "RefreshToken",
     "Semester",
     "Student",
+    "StudentDailyHours",
     "StudentStatus",
     "Supervisor",
     "SupervisorOrganization",
