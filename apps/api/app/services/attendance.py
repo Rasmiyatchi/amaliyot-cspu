@@ -38,7 +38,6 @@ from app.models.enums import (
     AssignmentStatus,
     AttendanceDayStatus,
     AttendanceEventKind,
-    NotificationType,
     UserRole,
 )
 from app.models.organization import Organization
@@ -48,7 +47,6 @@ from app.models.student import Student
 from app.models.supervisor import Supervisor
 from app.models.system_settings import SystemSettings
 from app.models.user import User
-from app.services import notification as notification_svc
 from app.services.attendance_stats import compute_percent, expected_days
 from app.services.search_utils import like_pattern, normalized_col
 
@@ -226,15 +224,6 @@ async def _get_assignment_for_supervisor(
             "Biriktirish topilmadi yoki siz supervizor emassiz",
         )
     return assignment
-
-
-async def _student_user_id_for_assignment(db: AsyncSession, assignment_id: UUID) -> UUID | None:
-    stmt = (
-        select(Student.user_id)
-        .join(PracticeAssignment, PracticeAssignment.student_id == Student.id)
-        .where(PracticeAssignment.id == assignment_id)
-    )
-    return (await db.execute(stmt)).scalar_one_or_none()
 
 
 async def _get_or_create_day(db: AsyncSession, assignment_id: UUID, day: date) -> AttendanceDay:
@@ -660,19 +649,8 @@ async def admin_reject(
     attendance_day.approved_at = datetime.now(UTC)
     attendance_day.note = data["note"]
 
-    student_uid = await _student_user_id_for_assignment(db, attendance_day.assignment_id)
-    if student_uid:
-        await notification_svc.create(
-            db,
-            user_id=student_uid,
-            type=NotificationType.ATTENDANCE_REJECTED,
-            title="Davomat rad etildi",
-            body=f"{attendance_day.date}: {data['note']}",
-            data={
-                "assignment_id": str(attendance_day.assignment_id),
-                "day_id": str(attendance_day.id),
-            },
-        )
+    # TZ item 4: admin davomatni tahrirlaganda talaba/supervizorga bildirishnoma
+    # yuborilmaydi. O'zgarish AttendanceOverride + audit log orqali qayd etiladi.
 
     await db.commit()
     return await get_day(db, attendance_day.id)
@@ -719,18 +697,7 @@ async def admin_mark_red(
     attendance_day.status = AttendanceDayStatus.RED
     if data.get("note") is not None:
         attendance_day.note = data["note"]
-    # Yashil kun qizilga o'tsa — talaba bilsin
-    if previous == AttendanceDayStatus.GREEN:
-        student_uid = await _student_user_id_for_assignment(db, assignment_id)
-        if student_uid:
-            await notification_svc.create(
-                db,
-                user_id=student_uid,
-                type=NotificationType.ATTENDANCE_REJECTED,
-                title="Davomat rad etildi",
-                body=f"{day}: {data.get('note') or 'Qizilga belgilandi'}",
-                data={"assignment_id": str(assignment_id), "day_id": str(attendance_day.id)},
-            )
+    # TZ item 4: admin tahririda talabaga bildirishnoma yuborilmaydi (audit qoladi).
 
     await db.commit()
     return await get_day(db, attendance_day.id)
@@ -750,7 +717,6 @@ async def super_admin_override(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Kun topilmadi")
 
     data = payload.model_dump()
-    _prev_status_for_notify = attendance_day.status
     new_status = AttendanceDayStatus(data["new_status"])
 
     if attendance_day.status == new_status:
@@ -769,22 +735,8 @@ async def super_admin_override(
     attendance_day.approved_by_id = super_admin_user_id
     attendance_day.approved_at = datetime.now(UTC)
 
-    student_uid = await _student_user_id_for_assignment(db, attendance_day.assignment_id)
-    if student_uid:
-        await notification_svc.create(
-            db,
-            user_id=student_uid,
-            type=NotificationType.ATTENDANCE_OVERRIDE,
-            title="Davomat super admin tomonidan o'zgartirildi",
-            body=(
-                f"{attendance_day.date}: {_prev_status_for_notify.value} → "
-                f"{new_status.value}. Sabab: {data['reason']}"
-            ),
-            data={
-                "assignment_id": str(attendance_day.assignment_id),
-                "day_id": str(attendance_day.id),
-            },
-        )
+    # TZ item 4: super admin override — talaba/supervizorga bildirishnoma yuborilmaydi
+    # (o'zgarish AttendanceOverride + audit log orqali qayd etiladi).
 
     await db.commit()
     return await get_day(db, attendance_day.id)
@@ -935,23 +887,7 @@ async def super_admin_set_day(
     if created and new_status == AttendanceDayStatus.GREEN and attendance_day.note is None:
         attendance_day.note = reason
 
-    student_uid = await _student_user_id_for_assignment(db, attendance_day.assignment_id)
-    if student_uid and (created or previous_status != new_status):
-        await notification_svc.create(
-            db,
-            user_id=student_uid,
-            type=NotificationType.ATTENDANCE_OVERRIDE,
-            title="Davomat super admin tomonidan o'zgartirildi",
-            body=(
-                f"{attendance_day.date}: "
-                f"{'yangi' if created else previous_status.value} → {new_status.value}. "
-                f"Sabab: {reason}"
-            ),
-            data={
-                "assignment_id": str(attendance_day.assignment_id),
-                "day_id": str(attendance_day.id),
-            },
-        )
+    # TZ item 4: kunni tahrirlashda talaba/supervizorga bildirishnoma yuborilmaydi.
 
     await db.commit()
     return await get_day(db, attendance_day.id)
@@ -1086,22 +1022,9 @@ async def super_admin_set_range(
             day_row.note = reason
         updated += 1
 
-    if created or updated:
-        student_uid = await _student_user_id_for_assignment(db, assignment_id)
-        if student_uid:
-            await notification_svc.create(
-                db,
-                user_id=student_uid,
-                type=NotificationType.ATTENDANCE_OVERRIDE,
-                title="Davomat oralig'i super admin tomonidan belgilandi",
-                body=(
-                    f"{d_from} – {d_to}: {created + updated} kun → {new_status.value}. "
-                    f"Sabab: {reason}"
-                ),
-                data={"assignment_id": str(assignment_id)},
-            )
-        if commit:
-            await db.commit()
+    # TZ item 4: sana oralig'ini belgilashda talabaga bildirishnoma yuborilmaydi.
+    if (created or updated) and commit:
+        await db.commit()
 
     return {
         "created": created,
@@ -1594,26 +1517,7 @@ async def bulk_update_status(
         if note is not None:
             day.note = note
 
-        student_uid = await _student_user_id_for_assignment(db, day.assignment_id)
-        if student_uid:
-            if new_status == AttendanceDayStatus.RED:
-                await notification_svc.create(
-                    db,
-                    user_id=student_uid,
-                    type=NotificationType.ATTENDANCE_REJECTED,
-                    title="Davomat rad etildi",
-                    body=f"{day.date}: {note or 'Rad etildi'}",
-                    data={"assignment_id": str(day.assignment_id), "day_id": str(day.id)},
-                )
-            else:
-                await notification_svc.create(
-                    db,
-                    user_id=student_uid,
-                    type=NotificationType.ATTENDANCE_OVERRIDE,
-                    title="Davomat super admin tomonidan o'zgartirildi",
-                    body=f"{day.date}: {old_status.value} → {new_status.value}. Sabab: {reason}",
-                    data={"assignment_id": str(day.assignment_id), "day_id": str(day.id)},
-                )
+        # TZ item 4: ommaviy admin o'zgartirishda talabaga bildirishnoma yuborilmaydi.
         updated_count += 1
 
     await db.commit()
