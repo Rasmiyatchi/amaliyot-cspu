@@ -108,6 +108,10 @@ const supervisor = {
     "SupervisorStudentsPage",
   ),
   reports: lazyPage(() => import("@/routes/dashboard/supervisor/reports"), "SupervisorReportsPage"),
+  attendance: lazyPage(
+    () => import("@/routes/dashboard/supervisor/attendance"),
+    "SupervisorAttendancePage",
+  ),
 };
 
 // Xabarlar sahifasi — har rol o'z layout'ida (sidebar saqlanadi)
@@ -268,7 +272,7 @@ export const router = createBrowserRouter([
               { path: "programs", lazy: supervisor.programs },
               { path: "students", lazy: supervisor.students },
               { path: "reports", lazy: supervisor.reports },
-              { path: "attendance", lazy: supervisor.dashboard },
+              { path: "attendance", lazy: supervisor.attendance },
               { path: "tasks", lazy: supervisor.dashboard },
             ],
           },

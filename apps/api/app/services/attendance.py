@@ -1314,8 +1314,13 @@ async def summary(
     assignment_status: AssignmentStatus | None = None,
     include_archived: bool = False,
     sort: str = "name",
+    supervisor_user_id: UUID | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Har bir biriktirish uchun davomat jamlanmasi (talaba, obyekt, hisob-kitob)."""
+    """Har bir biriktirish uchun davomat jamlanmasi (talaba, obyekt, hisob-kitob).
+
+    `supervisor_user_id` berilsa — faqat o'sha supervizorga biriktirilgan talabalar
+    (supervizor monitoringi uchun, item 3).
+    """
     await sync_missed_attendance_days(db)
     today = today_uzb()
 
@@ -1410,6 +1415,8 @@ async def summary(
         )
     if not include_archived:
         stmt = stmt.where(PracticeAssignment.is_archived.is_(False))
+    if supervisor_user_id:
+        stmt = stmt.where(Supervisor.user_id == supervisor_user_id)
     if search:
         stmt = stmt.where(_search_clause(search))
     if faculty_id:

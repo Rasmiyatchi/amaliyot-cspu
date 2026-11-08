@@ -2373,6 +2373,24 @@
       "noResults": "Подходящих студентов не найдено"
     }
   },
+  "supervisorAttendance": {
+    "allSemesters": "Все семестры",
+    "allYears": "Все учебные годы",
+    "emptyDefault": "К вам пока не прикреплены студенты.",
+    "emptySearch": "По запросу \"{{q}}\" студентов не найдено.",
+    "emptyTitle": "Студент не найден",
+    "searchPlaceholder": "Ф.И.О. студента или HEMIS ID",
+    "semesterFall": "Осенний",
+    "semesterSpring": "Весенний",
+    "sort": {
+      "name": "По Ф.И.О.",
+      "percent_asc": "Процент: по возрастанию",
+      "percent_desc": "Процент: по убыванию",
+      "red_desc": "Больше красных дней"
+    },
+    "subtitle": "Посещаемость прикреплённых студентов (только просмотр)",
+    "title": "Мониторинг посещаемости"
+  },
   "supervisorDocuments": {
     "downloadError": "Ошибка при скачивании",
     "emptyDescription": "Появятся здесь после загрузки администраторами",
