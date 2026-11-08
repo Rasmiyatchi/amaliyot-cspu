@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { ProfilePanel } from "@/components/profile/profile-panel";
+import { SessionsCard } from "@/components/profile/sessions-card";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -93,6 +94,8 @@ export function ProfilePage() {
             </div>
           </CardContent>
         </Card>
+
+        {(user.role === "admin" || user.role === "super_admin") && <SessionsCard />}
 
         <Button
           variant="outline"

@@ -12,6 +12,7 @@ import re
 from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException, Request, status
 from jose import JWTError
@@ -502,20 +503,24 @@ async def issue_tokens_for(db: AsyncSession, user: User, request: Request) -> tu
 
     `(access_token, refresh_token, access_ttl_seconds)` qaytaradi.
     """
-    access_token, _ = create_access_token(user.id, user.role.value)
+    session_id = uuid4()
+    access_token, _ = create_access_token(user.id, user.role.value, session_id=session_id)
     refresh_token, _jti, expires_at = create_refresh_token(user.id)
 
     ua, ip = _client_meta(request)
+    now = datetime.now(UTC)
     db.add(
         RefreshToken(
             user_id=user.id,
+            session_id=session_id,
             token_hash=hash_refresh_token(refresh_token),
             expires_at=expires_at,
+            last_used_at=now,
             user_agent=(ua or "")[:500] or None,
             ip_address=(ip or "")[:45] or None,
         )
     )
-    user.last_login_at = datetime.now(UTC)
+    user.last_login_at = now
     await db.commit()
 
     return access_token, refresh_token, settings.JWT_ACCESS_TTL_MIN * 60
@@ -559,15 +564,21 @@ async def refresh_tokens(
     if not user or not user.is_active:
         raise unauth
 
+    # Sessiya identifikatori rotation davomida saqlanadi (eski tokenlarda None bo'lsa —
+    # yangi sessiya yaratiladi, lekin keyingi refreshlarda barqaror qoladi).
+    session_id = db_token.session_id or uuid4()
+
     # Yangi juftlik
-    new_access, _ = create_access_token(user.id, user.role.value)
+    new_access, _ = create_access_token(user.id, user.role.value, session_id=session_id)
     new_refresh, _jti, new_expires_at = create_refresh_token(user.id)
 
     ua, ip = _client_meta(request)
     new_row = RefreshToken(
         user_id=user.id,
+        session_id=session_id,
         token_hash=hash_refresh_token(new_refresh),
         expires_at=new_expires_at,
+        last_used_at=now,
         user_agent=(ua or "")[:500] or None,
         ip_address=(ip or "")[:45] or None,
     )
@@ -616,4 +627,119 @@ async def revoke_all_refresh_tokens(
     result = await db.execute(stmt)
     if commit:
         await db.commit()
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+# ─── Sessiyalar (faol qurilmalar) boshqaruvi — TZ item 11 ──────
+
+
+async def session_is_active(db: AsyncSession, user_id: UUID, session_id: UUID) -> bool:
+    """Shu sessiyada bekor qilinmagan, muddati o'tmagan refresh token bormi.
+
+    get_current_user shu orqali: sessiya bekor qilinsa, access token ham rad etiladi.
+    """
+    now = datetime.now(UTC)
+    found = (
+        await db.execute(
+            select(RefreshToken.id)
+            .where(
+                RefreshToken.user_id == user_id,
+                RefreshToken.session_id == session_id,
+                RefreshToken.revoked_at.is_(None),
+                RefreshToken.expires_at > now,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return found is not None
+
+
+async def list_sessions(
+    db: AsyncSession, user_id: UUID, current_token: str | None
+) -> list[dict[str, Any]]:
+    """Foydalanuvchining faol sessiyalari — har sessiya bo'yicha eng so'nggi yozuv."""
+    now = datetime.now(UTC)
+    rows = (
+        (
+            await db.execute(
+                select(RefreshToken)
+                .where(
+                    RefreshToken.user_id == user_id,
+                    RefreshToken.session_id.is_not(None),
+                    RefreshToken.revoked_at.is_(None),
+                    RefreshToken.expires_at > now,
+                )
+                .order_by(RefreshToken.created_at.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    current_hash = hash_refresh_token(current_token) if current_token else None
+    by_session: dict[UUID, dict[str, Any]] = {}
+    for r in rows:
+        sid = r.session_id
+        if sid is None:
+            continue
+        is_current = current_hash is not None and r.token_hash == current_hash
+        lu = r.last_used_at or r.created_at
+        existing = by_session.get(sid)
+        if existing is None:
+            # created_at DESC bo'yicha birinchisi — eng so'nggi yozuv
+            by_session[sid] = {
+                "session_id": sid,
+                "user_agent": r.user_agent,
+                "ip_address": r.ip_address,
+                "created_at": r.created_at,
+                "last_used_at": lu,
+                "is_current": is_current,
+            }
+        else:
+            if is_current:
+                existing["is_current"] = True
+            if lu > existing["last_used_at"]:
+                existing["last_used_at"] = lu
+    return list(by_session.values())
+
+
+async def session_id_for_token(db: AsyncSession, token: str | None) -> UUID | None:
+    """Refresh cookie bo'yicha joriy sessiya id'sini qaytaradi."""
+    if not token:
+        return None
+    return (
+        await db.execute(
+            select(RefreshToken.session_id).where(
+                RefreshToken.token_hash == hash_refresh_token(token)
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def revoke_session(db: AsyncSession, user_id: UUID, session_id: UUID) -> int:
+    """Shu sessiyaning barcha refresh tokenlarini bekor qiladi (access ham rad etiladi)."""
+    result = await db.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.user_id == user_id,
+            RefreshToken.session_id == session_id,
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(UTC))
+    )
+    await db.commit()
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+async def revoke_other_sessions(
+    db: AsyncSession, user_id: UUID, keep_session_id: UUID | None
+) -> int:
+    """Joriy sessiyadan boshqa barcha sessiyalarni bekor qiladi."""
+    stmt = update(RefreshToken).where(
+        RefreshToken.user_id == user_id,
+        RefreshToken.revoked_at.is_(None),
+    )
+    if keep_session_id is not None:
+        stmt = stmt.where(RefreshToken.session_id != keep_session_id)
+    result = await db.execute(stmt.values(revoked_at=datetime.now(UTC)))
+    await db.commit()
     return int(getattr(result, "rowcount", 0) or 0)
