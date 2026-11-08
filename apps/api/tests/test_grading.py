@@ -1,7 +1,12 @@
 """Baholash — davomat shkalasi va mezon turini aniqlash."""
 
 import pytest
-from app.services.grading import TASK_CRITERION_KEYS, attendance_score, is_auto
+from app.services.grading import (
+    EVENT_CRITERION_KEYS,
+    TASK_CRITERION_KEYS,
+    attendance_score,
+    is_auto,
+)
 
 
 class TestAttendanceScore:
@@ -51,7 +56,12 @@ class TestIsAuto:
     def test_topshiriq_mezonlari_avto(self, key: str) -> None:
         assert is_auto({"key": key, "grader": "supervisor"}) is True
 
-    @pytest.mark.parametrize("key", ["events", "defense", "report"])
+    @pytest.mark.parametrize("key", sorted(EVENT_CRITERION_KEYS))
+    def test_tadbirlar_mezoni_avto(self, key: str) -> None:
+        # item 8: "Tadbirlar ishtiroki" ma'naviy-ma'rifiy topshiriqlardan avtomatik
+        assert is_auto({"key": key, "grader": "organization"}) is True
+
+    @pytest.mark.parametrize("key", ["defense", "report"])
     def test_qolgani_qolda(self, key: str) -> None:
         assert is_auto({"key": key, "grader": "supervisor"}) is False
 

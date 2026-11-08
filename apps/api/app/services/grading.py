@@ -10,7 +10,10 @@ rahbari baholaydi, tizim yakunda umumiy ballni chiqaradi):
   * grader="system"  → AVTOMATIK, davomat foizidan (pastdagi shkala).
   * "tasks"/"practical" → AVTOMATIK, supervizor har topshiriqqa qo'ygan ballardan
     (Task.points_earned) — ikki marta baholash shart emas.
-  * qolgani (tadbirlar, hisobot himoyasi) → QO'LDA, `criteria_scores` JSONB da.
+  * "events" (tadbirlar ishtiroki) → AVTOMATIK, "Ma'naviy-ma'rifiy" (SPIRITUAL)
+    topshiriqlar ballaridan (item 8: topshiriqlar bo'limiga bog'langan, qo'lda
+    takror baholash yo'q).
+  * qolgani (hisobot himoyasi) → QO'LDA, `criteria_scores` JSONB da.
 
 Davomat shkalasi — CLAUDE.md sillabusi (10 ballik mezon uchun):
     90-100% → 10 · 70-80% → 5 · 60-70% → 3 · <60% → 0
@@ -90,7 +93,11 @@ def _min_total(pt: PracticeType, max_total: int) -> int:
 
 def is_auto(criterion: dict[str, Any]) -> bool:
     key = str(criterion.get("key", ""))
-    return criterion.get("grader") == "system" or key in TASK_CRITERION_KEYS
+    return (
+        criterion.get("grader") == "system"
+        or key in TASK_CRITERION_KEYS
+        or key in EVENT_CRITERION_KEYS
+    )
 
 
 async def compute_breakdown(db: AsyncSession, assignment_id: UUID) -> dict[str, Any]:
@@ -182,10 +189,12 @@ async def compute_breakdown(db: AsyncSession, assignment_id: UUID) -> dict[str, 
             entry["score"] = min(task_earned, cmax)
             entry["detail"] = f"O'quv topshiriqlari: {task_earned}/{cmax} ball"
         elif key in EVENT_CRITERION_KEYS:
-            # Tadbirlar ishtiroki — qo'lda baholanadi
-            score = manual.get(key)
-            entry["score"] = int(score) if score is not None else None
-            entry["detail"] = f"Ma'naviy topshiriqlar: {spiritual_earned}/{cmax} ball"
+            # Tadbirlar ishtiroki — "Ma'naviy-ma'rifiy" (SPIRITUAL) topshiriqlar
+            # ballaridan avtomatik (item 8: qo'lda takror baholash yo'q).
+            entry["score"] = min(spiritual_earned, cmax)
+            entry["detail"] = (
+                f"Ma'naviy-ma'rifiy topshiriqlar: {spiritual_earned}/{cmax} ball"
+            )
         else:
             score = manual.get(key)
             entry["score"] = int(score) if score is not None else None
