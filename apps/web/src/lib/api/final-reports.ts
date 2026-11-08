@@ -114,3 +114,12 @@ export function useRevertFinalReport() {
     onSuccess: () => qc.invalidateQueries({ queryKey: finalReportKeys.all }),
   });
 }
+
+// Talaba o'z hisobotini faqat "Kutilmoqda" (submitted) holatida o'chiradi (TZ item 12).
+export function useDeleteFinalReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: UUID) => api.delete(`v1/final-reports/${id}`).then(() => undefined),
+    onSuccess: () => qc.invalidateQueries({ queryKey: finalReportKeys.all }),
+  });
+}

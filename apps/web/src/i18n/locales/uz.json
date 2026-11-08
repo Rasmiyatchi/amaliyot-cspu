@@ -2089,6 +2089,10 @@
   "studentFinalReportCard": {
     "approvedInfo": "Hisobot tasdiqlangan. Endi yig'ma jildni yuklab olishingiz mumkin.",
     "chooseFile": "Fayl tanlash",
+    "delete": "O'chirish",
+    "deleteConfirmDesc": "Hisobot o'chiriladi va keyin to'g'ri hujjatni qayta yuklashingiz mumkin. Bu amalni qaytarib bo'lmaydi.",
+    "deleteConfirmTitle": "Hisobotni o'chirasizmi?",
+    "deleteHint": "Noto'g'ri hujjat yuklagan bo'lsangiz, o'chirib qayta yuklashingiz mumkin.",
     "errors": {
       "fileRequired": "Fayl yuklang",
       "titleRequired": "Sarlavha kiriting",
@@ -2108,6 +2112,7 @@
     "submit": "Yuborish",
     "title": "Yakuniy hisobot",
     "toasts": {
+      "deleted": "Hisobot o'chirildi",
       "fileUploaded": "Fayl yuklandi",
       "submitted": "Hisobot yuborildi"
     }
