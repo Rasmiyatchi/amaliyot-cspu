@@ -2373,6 +2373,24 @@
       "noResults": "Mos talaba topilmadi"
     }
   },
+  "supervisorAttendance": {
+    "allSemesters": "Barcha semestrlar",
+    "allYears": "Barcha o'quv yillari",
+    "emptyDefault": "Sizga biriktirilgan talabalar hali yo'q.",
+    "emptySearch": "\"{{q}}\" bo'yicha talaba topilmadi.",
+    "emptyTitle": "Talaba topilmadi",
+    "searchPlaceholder": "Talaba F.I.Sh. yoki HEMIS ID",
+    "semesterFall": "Kuzgi",
+    "semesterSpring": "Bahorgi",
+    "sort": {
+      "name": "F.I.Sh. bo'yicha",
+      "percent_asc": "Foiz: o'sish",
+      "percent_desc": "Foiz: kamayish",
+      "red_desc": "Qizil kunlar ko'p"
+    },
+    "subtitle": "Sizga biriktirilgan talabalar davomati (faqat ko'rish)",
+    "title": "Davomat monitoringi"
+  },
   "supervisorDocuments": {
     "downloadError": "Yuklab olishda xato",
     "emptyDescription": "Adminlar yuklagandan so'ng bu yerda ko'rinadi",

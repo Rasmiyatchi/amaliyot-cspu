@@ -11,6 +11,7 @@ from app.api.deps import (
     RequireAdmin,
     RequireStudent,
     RequireSuperAdmin,
+    RequireSupervisorOrAdmin,
 )
 from app.db.session import SessionDep
 from app.models.enums import AssignmentStatus, AttendanceDayStatus, Semester, UserRole
@@ -109,11 +110,11 @@ async def list_days(
 @router.get(
     "/summary",
     response_model=Paginated[AttendanceSummaryRow],
-    summary="Admin: talaba-markazli davomat jamlanmasi",
+    summary="Admin / Supervizor: talaba-markazli davomat jamlanmasi",
 )
 async def attendance_summary(
     db: SessionDep,
-    user: RequireAdmin,
+    user: RequireSupervisorOrAdmin,
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
     search: str | None = Query(None, min_length=1, max_length=100),
@@ -127,7 +128,11 @@ async def attendance_summary(
     include_archived: bool = False,
     sort: str = Query("name", pattern="^(name|percent_asc|percent_desc|red_desc)$"),
 ) -> Paginated[AttendanceSummaryRow]:
-    if user.role == UserRole.ADMIN and user.faculty_id:
+    # RBAC: supervizor faqat o'z talabalarini, fakultet admini o'z fakultetini (item 3).
+    supervisor_user_id: UUID | None = None
+    if user.role == UserRole.SUPERVISOR:
+        supervisor_user_id = user.id
+    elif user.role == UserRole.ADMIN and user.faculty_id:
         faculty_id = user.faculty_id
     offset = (page - 1) * page_size
     items, total = await svc.summary(
@@ -144,6 +149,7 @@ async def attendance_summary(
         assignment_status=assignment_status,
         include_archived=include_archived,
         sort=sort,
+        supervisor_user_id=supervisor_user_id,
     )
     return Paginated(
         items=[AttendanceSummaryRow.model_validate(i) for i in items],
