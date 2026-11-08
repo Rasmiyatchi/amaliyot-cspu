@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     APP_URL: str = "http://localhost:8000"
     WEB_URL: str = "http://localhost:5173"
 
+    # Baholash qaydnomasi imzo bloki: talabalar amaliyoti bo'limi boshlig'i F.I.Sh.
+    # (.env orqali o'zgartiriladi; amaliyot rahbari ismi qaydnomadan avtomatik olinadi).
+    PRACTICE_DEPT_HEAD_NAME: str = "Sh.U.Narmataliyev"
+
     # ─── Database ─────────────────────────────────────────
     DATABASE_URL: str = Field(
         default="postgresql+asyncpg://chdpu:chdpu_dev@localhost:5432/chdpu_dev",
