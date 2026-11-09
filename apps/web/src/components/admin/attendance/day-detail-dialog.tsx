@@ -1,6 +1,8 @@
 import {
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   History,
   Loader2,
   MapPin,
@@ -78,6 +80,8 @@ export function DayDetailDialog({ day, onClose }: Props) {
   const reject = useRejectDay();
   const deleteDay = useDeleteAttendanceDay();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // Override tarixi default yashirin — kartochkada ko'rinmaydi, tugma orqali ochiladi.
+  const [showOverrides, setShowOverrides] = useState(false);
 
   if (!day) return null;
 
@@ -231,12 +235,6 @@ export function DayDetailDialog({ day, onClose }: Props) {
             </div>
             <div>
               <div className="text-xs text-muted-foreground">
-                {t("attendanceDayDetailDialog.approvedBy")}
-              </div>
-              <div>{day.approved_by_name ?? "—"}</div>
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground">
                 {t("attendanceDayDetailDialog.approvedAt")}
               </div>
               <div>{formatTashkentDateTime(day.approved_at, locale)}</div>
@@ -319,33 +317,45 @@ export function DayDetailDialog({ day, onClose }: Props) {
             )}
           </div>
 
-          {/* Overrides */}
+          {/* Override tarixi — default yashirin, tugma orqali ochiladi */}
           {overrides && overrides.length > 0 && (
             <>
               <Separator />
               <div>
-                <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setShowOverrides((v) => !v)}
+                  className="mb-2 flex w-full items-center gap-2 text-sm font-semibold"
+                  aria-expanded={showOverrides}
+                >
                   <History className="h-4 w-4" />
                   {t("attendanceDayDetailDialog.overrideHistory")} ({overrides.length})
-                </h3>
-                <div className="space-y-2">
-                  {overrides.map((ov) => (
-                    <div key={ov.id} className="rounded-md border border-border p-2 text-sm">
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="font-medium">
-                          {statusText(ov.previous_status)} → {statusText(ov.new_status)}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {formatTashkentDateTime(ov.created_at, locale)}
-                        </span>
+                  {showOverrides ? (
+                    <ChevronDown className="ml-auto h-4 w-4 text-muted-foreground" />
+                  ) : (
+                    <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" />
+                  )}
+                </button>
+                {showOverrides && (
+                  <div className="space-y-2">
+                    {overrides.map((ov) => (
+                      <div key={ov.id} className="rounded-md border border-border p-2 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <span className="font-medium">
+                            {statusText(ov.previous_status)} → {statusText(ov.new_status)}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {formatTashkentDateTime(ov.created_at, locale)}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          {ov.super_admin_name ?? "—"}
+                        </div>
+                        <div className="mt-1 break-words text-sm">{ov.reason}</div>
                       </div>
-                      <div className="mt-1 text-xs text-muted-foreground">
-                        {ov.super_admin_name ?? "—"}
-                      </div>
-                      <div className="mt-1 break-words text-sm">{ov.reason}</div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </>
           )}
