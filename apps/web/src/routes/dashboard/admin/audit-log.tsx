@@ -1,4 +1,14 @@
-import { ArrowRight, Download, History, Loader2, Lock, Search, Shield } from "lucide-react";
+import {
+  ArrowRight,
+  Download,
+  Eye,
+  EyeOff,
+  History,
+  Loader2,
+  Lock,
+  Search,
+  Shield,
+} from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -42,11 +52,14 @@ import {
   downloadAuditLogsXlsx,
   useAuditActions,
   useAuditLogs,
+  useHideAuditLog,
+  useUnhideAuditLog,
   type AuditChange,
   type AuditLog,
   type AuditLogFilters,
 } from "@/lib/api/audit-logs";
 import type { ISODate, UUID } from "@/lib/api/types";
+import { useAuthStore } from "@/stores/auth";
 
 const ALL = "__all__";
 const PAGE_SIZE = 30;
@@ -191,24 +204,68 @@ function ActionBadge({ action }: { action: string }) {
   );
 }
 
-function AuditDetail({ log, onClose }: { log: AuditLog; onClose: () => void }) {
+function AuditDetail({
+  log,
+  isRoot,
+  onClose,
+}: {
+  log: AuditLog;
+  isRoot: boolean;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
+  const hide = useHideAuditLog();
+  const unhide = useUnhideAuditLog();
   const meta = log.metadata_json;
   const changes = extractChanges(meta);
   const { n, result } = affectedOf(meta);
   const items = bulkItemsOf(meta);
+
+  const toggleHidden = async () => {
+    try {
+      if (log.is_hidden) {
+        await unhide.mutateAsync(log.id);
+        toast.success(t("adminAuditLog.unhidden"));
+      } else {
+        await hide.mutateAsync(log.id);
+        toast.success(t("adminAuditLog.hidden"));
+      }
+      onClose();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t("common.error"));
+    }
+  };
+
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2 pr-6">
             <ActionBadge action={log.action} />
+            {log.is_hidden && (
+              <Badge variant="outline" className="text-muted-foreground">
+                {t("adminAuditLog.hiddenBadge")}
+              </Badge>
+            )}
             <span className="break-words text-base">{log.summary}</span>
           </DialogTitle>
           <DialogDescription>
             {formatTashkentDateTime(log.created_at, dateLocale())}
           </DialogDescription>
         </DialogHeader>
+
+        {isRoot && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="self-start"
+            onClick={() => void toggleHidden()}
+            disabled={hide.isPending || unhide.isPending}
+          >
+            {log.is_hidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+            {log.is_hidden ? t("adminAuditLog.unhide") : t("adminAuditLog.hide")}
+          </Button>
+        )}
         <dl className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg border border-border bg-muted/20 p-3 text-xs">
           <dt className="text-muted-foreground">{t("adminAuditLog.whoColumn")}</dt>
           <dd>
@@ -307,7 +364,14 @@ function RowSummary({ log }: { log: AuditLog }) {
   const { n } = affectedOf(log.metadata_json);
   return (
     <div className="min-w-0 space-y-1">
-      <div className="break-words">{log.summary}</div>
+      <div className="break-words">
+        {log.is_hidden && (
+          <Badge variant="outline" className="mr-1.5 align-middle text-muted-foreground">
+            {t("adminAuditLog.hiddenBadge")}
+          </Badge>
+        )}
+        {log.summary}
+      </div>
       {changes.slice(0, 2).map((c) => (
         <ChangeLine key={c.field} c={c} />
       ))}
@@ -337,6 +401,8 @@ export function AuditLogPage() {
   const [searchInput, setSearchInput] = useState("");
   const search = useDebounce(searchInput.trim(), 300);
   const [hideLogins, setHideLogins] = useState(true);
+  const isRoot = useAuthStore((s) => s.user?.is_root ?? false);
+  const [showHidden, setShowHidden] = useState(false);
   const [page, setPage] = useState(1);
   const [opened, setOpened] = useState<AuditLog | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -351,6 +417,8 @@ export function AuditLogPage() {
     ...(search ? { search } : {}),
     // Aniq amal tanlansa yashirish qo'llanmaydi (masalan, "Kirish" ni ko'rish uchun)
     ...(hideLogins && action === ALL ? { exclude_action: HIDDEN_BY_DEFAULT } : {}),
+    // Faqat ROOT yashirilgan yozuvlarni ham ko'ra oladi
+    ...(isRoot && showHidden ? { show_hidden: true } : {}),
   };
   const { data, isPending, error, isFetching } = useAuditLogs(filters, page, PAGE_SIZE);
 
@@ -493,6 +561,17 @@ export function AuditLogPage() {
           />
           {t("adminAuditLog.hideLogins")}
         </label>
+        {isRoot && (
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-primary"
+              checked={showHidden}
+              onChange={(e) => update(() => setShowHidden(e.target.checked))}
+            />
+            {t("adminAuditLog.showHidden")}
+          </label>
+        )}
         {hasFilters && (
           <Button
             variant="ghost"
@@ -628,7 +707,7 @@ export function AuditLogPage() {
         </div>
       )}
 
-      {opened && <AuditDetail log={opened} onClose={() => setOpened(null)} />}
+      {opened && <AuditDetail log={opened} isRoot={isRoot} onClose={() => setOpened(null)} />}
     </div>
   );
 }

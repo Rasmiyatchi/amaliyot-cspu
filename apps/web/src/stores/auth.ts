@@ -14,6 +14,7 @@ export type User = {
   avatar_url: string | null;
   phone: string | null;
   is_active: boolean;
+  is_root?: boolean;
   last_login_at: string | null;
   must_change_password?: boolean;
   faculty_id?: string | null;

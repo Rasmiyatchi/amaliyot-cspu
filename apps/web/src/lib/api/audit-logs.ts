@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import i18n from "@/i18n";
 import { api, downloadFile } from "@/lib/api";
@@ -20,6 +20,7 @@ export type AuditLog = {
   ip: string | null;
   user_agent: string | null;
   created_at: string;
+  is_hidden?: boolean;
 };
 
 export type AuditLogFilters = {
@@ -35,6 +36,8 @@ export type AuditLogFilters = {
   faculty_id?: UUID;
   /** Ko'rsatilmaydigan amallar (masalan, har bir muvaffaqiyatli "login") */
   exclude_action?: string[];
+  /** Yashirilgan yozuvlarni ham ko'rsatish (faqat ROOT) */
+  show_hidden?: boolean;
 };
 
 export const auditLogKeys = {
@@ -54,6 +57,7 @@ function filtersParams(filters: AuditLogFilters): URLSearchParams {
   if (filters.search?.trim()) p.set("search", filters.search.trim());
   if (filters.faculty_id) p.set("faculty_id", filters.faculty_id);
   for (const a of filters.exclude_action ?? []) p.append("exclude_action", a);
+  if (filters.show_hidden) p.set("show_hidden", "true");
   return p;
 }
 
@@ -67,6 +71,24 @@ export function useAuditLogs(filters: AuditLogFilters = {}, page = 1, pageSize =
       return api.get(`v1/audit-logs?${p}`).json<Paginated<AuditLog>>();
     },
     placeholderData: (prev) => prev,
+  });
+}
+
+/** ROOT: audit yozuvini UIda yashirish (DBda qoladi). */
+export function useHideAuditLog() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: UUID) => api.post(`v1/audit-logs/${id}/hide`).then(() => undefined),
+    onSuccess: () => qc.invalidateQueries({ queryKey: auditLogKeys.all }),
+  });
+}
+
+/** ROOT: yashirilgan yozuvni qayta ko'rsatish. */
+export function useUnhideAuditLog() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: UUID) => api.post(`v1/audit-logs/${id}/unhide`).then(() => undefined),
+    onSuccess: () => qc.invalidateQueries({ queryKey: auditLogKeys.all }),
   });
 }
 

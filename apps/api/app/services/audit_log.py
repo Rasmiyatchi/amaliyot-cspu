@@ -12,7 +12,7 @@ from io import BytesIO
 from typing import Any
 from uuid import UUID
 
-from fastapi import Request
+from fastapi import HTTPException, Request, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,7 @@ from app.core.clock import UZB_TZ
 from app.core.request_meta import client_ip
 from app.models.academic import Direction, Group
 from app.models.audit_log import AuditLog
+from app.models.audit_log_hidden import AuditLogHidden
 from app.models.student import Student
 from app.models.supervisor import Supervisor
 from app.models.user import User
@@ -221,6 +222,7 @@ async def list_logs(
     search: str | None = None,
     faculty_id: UUID | None = None,
     exclude_actions: list[str] | None = None,
+    include_hidden: bool = False,
 ) -> tuple[list[AuditLog], int]:
     conds = _filters(
         actor_user_id=actor_user_id,
@@ -232,6 +234,9 @@ async def list_logs(
         faculty_id=faculty_id,
         exclude_actions=exclude_actions,
     )
+    if not include_hidden:
+        # UIda yashirilgan yozuvlar oddiy ko'rinishdan chiqariladi (faqat ROOT show_hidden ko'radi).
+        conds.append(AuditLog.id.not_in(select(AuditLogHidden.audit_log_id)))
     total = (await db.execute(select(func.count(AuditLog.id)).where(*conds))).scalar_one()
     rows = (
         (
@@ -253,6 +258,84 @@ async def list_actions(db: AsyncSession) -> list[str]:
     """Filtr ro'yxati uchun jurnalda uchragan amal turlari."""
     rows = (await db.execute(select(AuditLog.action).distinct().order_by(AuditLog.action))).all()
     return [r[0] for r in rows]
+
+
+# ─── UIda yashirish (audit o'zi append-only, faqat ko'rinish boshqariladi) ──────
+
+
+async def hidden_ids_for(db: AsyncSession, ids: list[UUID]) -> set[UUID]:
+    """Berilgan id'lardan qaysilari yashirilgan — ROOT ko'rinishida belgilash uchun."""
+    if not ids:
+        return set()
+    rows = (
+        (
+            await db.execute(
+                select(AuditLogHidden.audit_log_id).where(AuditLogHidden.audit_log_id.in_(ids))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return set(rows)
+
+
+async def hide_log(
+    db: AsyncSession, audit_log_id: UUID, actor: User, request: Request | None = None
+) -> bool:
+    """Audit yozuvini UIda yashiradi. DBda to'liq qoladi; yashirish amali auditlanadi."""
+    already = (
+        await db.execute(
+            select(AuditLogHidden.id).where(AuditLogHidden.audit_log_id == audit_log_id)
+        )
+    ).scalar_one_or_none()
+    if already:
+        return False
+    exists = (
+        await db.execute(select(AuditLog.id).where(AuditLog.id == audit_log_id))
+    ).scalar_one_or_none()
+    if not exists:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Audit yozuvi topilmadi")
+    db.add(AuditLogHidden(audit_log_id=audit_log_id, hidden_by_id=actor.id))
+    await db.flush()
+    await log(
+        db,
+        actor=actor,
+        action="hide",
+        entity_type="audit_log",
+        entity_id=audit_log_id,
+        summary="Audit yozuvi UIda yashirildi",
+        metadata={"audit_log_id": str(audit_log_id)},
+        request=request,
+    )
+    await db.commit()
+    return True
+
+
+async def unhide_log(
+    db: AsyncSession, audit_log_id: UUID, actor: User, request: Request | None = None
+) -> bool:
+    """Yashirilgan yozuvni qayta ko'rsatadi. Amal auditlanadi."""
+    row = (
+        await db.execute(
+            select(AuditLogHidden).where(AuditLogHidden.audit_log_id == audit_log_id)
+        )
+    ).scalar_one_or_none()
+    if not row:
+        return False
+    await db.delete(row)
+    await db.flush()
+    await log(
+        db,
+        actor=actor,
+        action="unhide",
+        entity_type="audit_log",
+        entity_id=audit_log_id,
+        summary="Audit yozuvi qayta ko'rsatildi",
+        metadata={"audit_log_id": str(audit_log_id)},
+        request=request,
+    )
+    await db.commit()
+    return True
 
 
 # ─── Excel eksport ────────────────────────────────────────
