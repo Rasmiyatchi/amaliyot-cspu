@@ -282,29 +282,60 @@ Sertifikat avto-yangilanadi (certbot.timer).
 - https://qr.chdpu.example.uz/verify/some-token → public QR verify (404 normal, hali shartnoma yo'q)
 - **Rescue**: agar profilaktika rejimini yoqib qoldirsangiz va bloklangan bo'lsangiz — `https://chdpu.example.uz/rescue` orqali super admin login qiling
 
-## 7. Backup
+## 7. Backup va tiklash (skriptlar)
 
-Postgres dump (cron uchun):
+To'liq zaxira (DB + yuklangan fayllar) bitta skript bilan — `infra/scripts/backup.sh`:
 ```bash
-docker compose -f infra/compose/docker-compose.prod.yml exec postgres \
-    pg_dump -U chdpu -d chdpu | gzip > /srv/chdpu/backups/db-$(date +%F).sql.gz
+cd /srv/chdpu
+./infra/scripts/backup.sh
+# Natija: /srv/chdpu/backups/chdpu_db_<vaqt>.dump + chdpu_storage_<vaqt>.tar.gz
+# 14 kundan eski zaxiralar avtomatik o'chiriladi (RETENTION_DAYS orqali sozlanadi).
 ```
 
-Storage volumi (uploads + contracts):
-```bash
-docker run --rm -v chdpu-prod_apistorage:/data -v $(pwd)/backups:/backup alpine \
-    tar czf /backup/storage-$(date +%F).tar.gz -C /data .
+Kundalik cron (masalan har kuni 03:00):
+```cron
+0 3 * * *  cd /srv/chdpu && ./infra/scripts/backup.sh >> /var/log/chdpu-backup.log 2>&1
 ```
 
-## 8. Yangilash
+Tiklash (rollback) — `infra/scripts/restore.sh` (joriy ma'lumot ustiga yozadi, tasdiq so'raydi):
+```bash
+cd /srv/chdpu
+./infra/scripts/restore.sh backups/chdpu_db_<vaqt>.dump backups/chdpu_storage_<vaqt>.tar.gz
+docker compose -f infra/compose/docker-compose.prod.yml restart api
+```
+
+## 8. Xavfsiz yangilash (deploy)
+
+Migratsiyalar faqat **additive** (yangi jadval/ustun qo'shadi, mavjud ma'lumotni
+o'chirmaydi) va API start'ida avto-bajariladi (`infra/docker/entrypoint.sh`).
+Shunga qaramay har yangilanishdan oldin zaxira oling:
 
 ```bash
 cd /srv/chdpu
-git pull
+./infra/scripts/backup.sh          # 1) deploy oldidan to'liq zaxira
+git pull                           # 2) yangi kod
 docker compose -f infra/compose/docker-compose.prod.yml --env-file .env.prod up -d --build
+# 3) tekshirish: login, davomat, baholash, hisobot, admin funksiyalari (§6)
 ```
 
-API yangilanganda Alembic migration avto-bajariladi (`infra/docker/entrypoint.sh`).
+Agar yangilanish muvaffaqiyatsiz bo'lsa — rollback:
+```bash
+git checkout <oldingi-ishlaydigan-commit>
+docker compose -f infra/compose/docker-compose.prod.yml --env-file .env.prod up -d --build
+# DB o'zgargan bo'lsa: ./infra/scripts/restore.sh backups/chdpu_db_<deploy-oldi>.dump
+```
+
+### 8.1 Staging (tavsiya)
+
+Yangi migratsiya/katta o'zgarishni avval alohida muhitda sinab ko'ring. Staging —
+prod compose'ning alohida project nomi va porti bilan nusxasi:
+```bash
+docker compose -p chdpu-staging -f infra/compose/docker-compose.prod.yml \
+    --env-file .env.staging up -d --build
+```
+`.env.staging` da alohida DB paroli va portlar bo'lsin (prod volume'lariga tegmaslik
+uchun `-p` boshqa bo'lishi muhim). Staging'da `alembic upgrade head` va asosiy
+oqimlar ishlagach, prod'ga chiqaring.
 
 ## 9. Monitoring
 
