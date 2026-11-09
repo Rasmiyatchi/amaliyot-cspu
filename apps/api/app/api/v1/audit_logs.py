@@ -25,7 +25,7 @@ def _check_range(date_from: date | None, date_to: date | None) -> None:
 @router.get("", response_model=Paginated[AuditLogRead])
 async def list_audit_logs(
     db: SessionDep,
-    _: RequireSuperAdmin,
+    user: RequireSuperAdmin,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     actor_user_id: UUID | None = None,
@@ -36,8 +36,11 @@ async def list_audit_logs(
     search: str | None = Query(None, min_length=1, max_length=100),
     faculty_id: UUID | None = None,
     exclude_action: list[str] | None = Query(None, description="Yashiriladigan amallar"),
+    show_hidden: bool = Query(False, description="Yashirilganlarni ko'rsatish (ROOT)"),
 ) -> Paginated[AuditLogRead]:
     _check_range(date_from, date_to)
+    # Yashirilgan yozuvlarni faqat ROOT (asosiy administrator) ko'ra oladi.
+    include_hidden = show_hidden and user.is_root
     offset = (page - 1) * page_size
     items, total = await svc.list_logs(
         db,
@@ -51,13 +54,40 @@ async def list_audit_logs(
         search=search,
         faculty_id=faculty_id,
         exclude_actions=exclude_action,
+        include_hidden=include_hidden,
     )
-    return Paginated(
-        items=[AuditLogRead.model_validate(i) for i in items],
-        total=total,
-        page=page,
-        page_size=page_size,
-    )
+    reads = [AuditLogRead.model_validate(i) for i in items]
+    if include_hidden:
+        hidden = await svc.hidden_ids_for(db, [i.id for i in items])
+        for r in reads:
+            r.is_hidden = r.id in hidden
+    return Paginated(items=reads, total=total, page=page, page_size=page_size)
+
+
+@router.post(
+    "/{log_id}/hide",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="ROOT: audit yozuvini UIda yashirish (DBda qoladi)",
+)
+async def hide_audit_log(
+    log_id: UUID, request: Request, db: SessionDep, user: RequireSuperAdmin
+) -> None:
+    if not user.is_root:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Faqat asosiy administrator (ROOT)")
+    await svc.hide_log(db, log_id, user, request)
+
+
+@router.post(
+    "/{log_id}/unhide",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="ROOT: yashirilgan yozuvni qayta ko'rsatish",
+)
+async def unhide_audit_log(
+    log_id: UUID, request: Request, db: SessionDep, user: RequireSuperAdmin
+) -> None:
+    if not user.is_root:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Faqat asosiy administrator (ROOT)")
+    await svc.unhide_log(db, log_id, user, request)
 
 
 @router.get("/actions", response_model=list[str], summary="Jurnalda uchragan amal turlari")

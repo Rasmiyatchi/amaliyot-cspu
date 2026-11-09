@@ -20,5 +20,6 @@ class AuditLogRead(BaseModel):
     ip: str | None = None
     user_agent: str | None = None
     created_at: datetime
+    is_hidden: bool = False
 
     model_config = ConfigDict(from_attributes=True)

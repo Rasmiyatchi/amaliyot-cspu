@@ -61,6 +61,7 @@ class UserMeResponse(BaseModel):
     avatar_url: str | None
     phone: str | None = None
     is_active: bool
+    is_root: bool = False
     last_login_at: datetime | None
     must_change_password: bool = False
     faculty_id: UUID | None = None

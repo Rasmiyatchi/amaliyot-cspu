@@ -440,7 +440,13 @@
     "searchPlaceholder": "Tafsilot yoki ism bo'yicha",
     "from": "Dan",
     "to": "Gacha",
-    "hideLogins": "Muvaffaqiyatli kirishlarni yashirish"
+    "hideLogins": "Muvaffaqiyatli kirishlarni yashirish",
+    "showHidden": "Yashirilganlarni ko'rsatish",
+    "hide": "UIda yashirish",
+    "unhide": "Qayta ko'rsatish",
+    "hidden": "Yozuv yashirildi (DBda saqlanadi)",
+    "unhidden": "Yozuv qayta ko'rsatildi",
+    "hiddenBadge": "Yashirilgan"
   },
   "adminCommandPalette": {
     "footerNavigate": "o'tish",

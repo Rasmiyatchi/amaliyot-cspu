@@ -440,7 +440,13 @@
     "searchPlaceholder": "По описанию или имени",
     "from": "С",
     "to": "По",
-    "hideLogins": "Скрыть успешные входы"
+    "hideLogins": "Скрыть успешные входы",
+    "showHidden": "Показать скрытые",
+    "hide": "Скрыть в интерфейсе",
+    "unhide": "Показать снова",
+    "hidden": "Запись скрыта (сохраняется в БД)",
+    "unhidden": "Запись снова показана",
+    "hiddenBadge": "Скрыто"
   },
   "adminCommandPalette": {
     "footerNavigate": "перейти",
