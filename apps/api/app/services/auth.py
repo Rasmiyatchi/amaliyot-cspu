@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException, Request, status
 from jose import JWTError
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -30,6 +31,7 @@ from app.core.security import (
     verify_password_async,
 )
 from app.models.enums import NotificationType, UserRole
+from app.models.email_verification import EmailVerificationCode
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
 from app.services.access_restriction import raise_if_restricted
@@ -458,7 +460,27 @@ async def authenticate(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Bunday login topilmadi",
         )
-    if not await verify_password_async(password, user.password_hash):
+
+    password_ok = await verify_password_async(password, user.password_hash)
+    if not password_ok:
+        # Vaqtinchalik parol tekshiruvi (TZ item 5: bir martalik, 15 daqiqa amal qiladi)
+        now = datetime.now(UTC)
+        if (
+            user.temp_password_hash
+            and not user.temp_password_used
+            and user.temp_password_expires_at
+            and user.temp_password_expires_at > now
+        ):
+            if await verify_password_async(password, user.temp_password_hash):
+                password_ok = True
+                # Bir martalik: darhol bekor qilish
+                user.temp_password_used = True
+                user.temp_password_hash = None
+                user.must_change_password = True
+                user.password_reset_required = True
+                await db.commit()
+
+    if not password_ok:
         _record_failure(username, _ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -480,11 +502,13 @@ async def must_change_password_now(db: AsyncSession, user: User) -> bool:
     """Foydalanuvchi hozir parolni almashtirishga majburmi.
 
     `users.must_change_password` bayrog'i saqlanadi, lekin talaba/supervizor uchun u faqat
-    tizim sozlamasi (force_password_change_*) yoqilgan bo'lsa amal qiladi. Adminlar uchun —
-    doim. Sozlama bazadan o'qiladi (bir nechta worker bo'lsa ham darhol amal qilsin).
+    tizim sozlamasi (force_password_change_*) yoqilgan bo'lsa amal qiladi. Adminlar uchun va
+    vaqtinchalik parol bilan kirganlar uchun (password_reset_required) — doim.
     """
     if not user.must_change_password:
         return False
+    if getattr(user, "password_reset_required", False):
+        return True
     if user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
         return True
     from app.models.system_settings import SystemSettings
@@ -743,3 +767,273 @@ async def revoke_other_sessions(
     result = await db.execute(stmt.values(revoked_at=datetime.now(UTC)))
     await db.commit()
     return int(getattr(result, "rowcount", 0) or 0)
+
+
+# ─── Email tasdiqlash va Parol tiklash — TZ ─────────────────
+
+EMAIL_REGEX = re.compile(r"^[\w\.-]+@([\w-]+\.)+[\w-]{2,}$")
+EMAIL_TAKEN_DETAIL = "Ushbu email manzili boshqa foydalanuvchi profiliga biriktirilgan"
+
+
+async def _other_email_holders(db: AsyncSession, user: User, email: str) -> list[User]:
+    """Shu emailni (katta-kichik harfsiz) ushlab turgan BOSHQA foydalanuvchilar."""
+    rows = await db.execute(
+        select(User).where(func.lower(User.email) == email, User.id != user.id)
+    )
+    return list(rows.scalars().all())
+
+
+def _blocks_email(holder: User) -> bool:
+    """Bu hisobdagi email bo'shatilmaydi: tasdiqlangan, yoki talaba emas (admin/supervizor
+    emailini admin kiritgan). Faqat TASDIQLANMAGAN talaba emaili egasi tasdiqlaganda
+    bo'shatiladi — aks holda kimdir boshqaning emailini yozib qo'yib, uni "egallab" olardi."""
+    return holder.is_email_verified or holder.role != UserRole.STUDENT
+
+
+async def send_email_verification_code(
+    db: AsyncSession, user: User, email: str
+) -> dict[str, Any]:
+    """Email manzilini tasdiqlash uchun 6-xonali kod yuborish (TZ item 3)."""
+    email = email.strip().lower()
+    if not EMAIL_REGEX.match(email):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Email manzili formati noto'g'ri",
+        )
+
+    # Bitta emailni bir nechta akkauntga bog'lash taqiqlanadi (tasdiqlanmagan talaba emaili
+    # bundan mustasno — u egasi tasdiqlaganda bo'shatiladi, qarang verify_email_code)
+    if any(_blocks_email(h) for h in await _other_email_holders(db, user, email)):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN_DETAIL)
+
+    now = datetime.now(UTC)
+    # Qayta yuborish cooldown (60 soniya)
+    last_code = (
+        await db.execute(
+            select(EmailVerificationCode)
+            .where(
+                EmailVerificationCode.user_id == user.id,
+                EmailVerificationCode.email == email,
+            )
+            .order_by(EmailVerificationCode.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+    if last_code and (now - last_code.created_at).total_seconds() < 60:
+        wait_sec = int(60 - (now - last_code.created_at).total_seconds())
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Qayta kod yuborish uchun {wait_sec} soniya kuting",
+        )
+
+    import secrets
+
+    code = f"{secrets.randbelow(900000) + 100000}"
+    expires_at = now + timedelta(minutes=10)
+
+    verif = EmailVerificationCode(
+        user_id=user.id,
+        email=email,
+        code=code,
+        expires_at=expires_at,
+        attempts=0,
+        is_verified=False,
+    )
+    db.add(verif)
+    await db.commit()
+
+    from app.services import email as email_svc
+
+    sent = await email_svc.send_verification_email(email, user.full_name, code)
+    if not sent:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Emailga tasdiqlash kodini yuborib bo'lmadi. Email manzili to'g'riligini yoki internet aloqasini tekshiring.",
+        )
+
+    return {
+        "message": "Tasdiqlash kodi emailingizga yuborildi",
+        "email": email,
+        "expires_in": 600,
+    }
+
+
+async def verify_email_code(
+    db: AsyncSession, user: User, email: str, code: str
+) -> User:
+    """Emailga yuborilgan 6-xonali kodni tekshirib tasdiqlash (TZ item 3)."""
+    email = email.strip().lower()
+    code = code.strip()
+    now = datetime.now(UTC)
+
+    verif = (
+        await db.execute(
+            select(EmailVerificationCode)
+            .where(
+                EmailVerificationCode.user_id == user.id,
+                func.lower(EmailVerificationCode.email) == email,
+                EmailVerificationCode.is_verified.is_(False),
+                EmailVerificationCode.expires_at > now,
+            )
+            .order_by(EmailVerificationCode.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+    if not verif:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tasdiqlash kodi topilmadi yoki muddati (10 daqiqa) tugagan. Yangi kod so'rang.",
+        )
+
+    if verif.attempts >= 5:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Urinishlar soni tugadi. Yangi kod so'rang.",
+        )
+
+    if verif.code != code:
+        verif.attempts += 1
+        await db.commit()
+        remaining = 5 - verif.attempts
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Tasdiqlash kodi noto'g'ri. Qolgan urinishlar: {remaining}",
+        )
+
+    # Email egaligi kod bilan isbotlandi. Shu emailni tasdiqlamay yozib qo'ygan boshqa talaba
+    # hisobidan bo'shatamiz (users.email unikal — aks holda 500 bo'lardi).
+    holders = await _other_email_holders(db, user, email)
+    if any(_blocks_email(h) for h in holders):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN_DETAIL)
+    if holders:
+        for holder in holders:
+            holder.email = None
+            holder.is_email_verified = False
+            holder.email_verified_at = None
+        # Bo'shatish UPDATE'i avval bajarilsin — keyin shu emailni joriy foydalanuvchiga yozamiz
+        await db.flush()
+
+    verif.is_verified = True
+    user.email = email
+    user.is_email_verified = True
+    user.email_verified_at = now
+    try:
+        await db.commit()
+    except IntegrityError as e:
+        # Parallel so'rov shu orada emailni egallagan bo'lsa
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN_DETAIL
+        ) from e
+    await db.refresh(user)
+    return user
+
+
+def mask_email(email: str) -> str:
+    """Xavfsizlik uchun emailni qisman niqoblaydi: a***@gmail.com (TZ item 6)."""
+    if "@" not in email:
+        return "***"
+    local, domain = email.split("@", 1)
+    if len(local) <= 2:
+        masked_local = local[0] + "***"
+    else:
+        masked_local = local[0] + "***" + local[-1]
+    return f"{masked_local}@{domain}"
+
+
+# "Parolni unutdim" — bitta IP'dan 15 daqiqada ko'pi bilan shuncha so'rov (har qanday login
+# uchun). Universitet Wi-Fi'da ko'p talaba bitta IP ortida — shuning uchun juda past emas.
+# Har bir login uchun alohida 1 daqiqalik cheklov request_password_reset ichida.
+RESET_MAX_PER_IP = 30
+RESET_WINDOW = timedelta(minutes=15)
+_reset_requests: dict[str, deque[datetime]] = defaultdict(deque)
+
+
+def _check_reset_rate_limit(ip: str | None) -> None:
+    """IP bo'yicha cheklov: begona odam turli loginlarga cheksiz so'rov yuborib, talabalar
+    pochtasini to'ldira olmasin. So'rov hisobga shu yerda qo'shiladi (natijasidan qat'i nazar)."""
+    if not ip:
+        return
+    now = datetime.now(UTC)
+    if len(_reset_requests) > 10_000:  # xotira o'smasin — eski IP'larni tozalaymiz
+        for key in [k for k, q in _reset_requests.items() if not q or now - q[-1] > RESET_WINDOW]:
+            _reset_requests.pop(key, None)
+    q = _reset_requests[ip]
+    while q and now - q[0] > RESET_WINDOW:
+        q.popleft()
+    if len(q) >= RESET_MAX_PER_IP:
+        retry_in = RESET_WINDOW - (now - q[0])
+        minutes = max(1, int(retry_in.total_seconds() // 60) + 1)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Juda ko'p urinish. {minutes} daqiqadan keyin qayta urinib ko'ring",
+            headers={"Retry-After": str(int(retry_in.total_seconds()) + 1)},
+        )
+    q.append(now)
+
+
+async def request_password_reset(
+    db: AsyncSession, username: str, request: Request | None = None
+) -> dict[str, str]:
+    """12-xonali amaliyot ID (login) orqali vaqtinchalik parol yuborish (TZ item 5/6)."""
+    _check_reset_rate_limit(_client_meta(request)[1] if request else None)
+    username = username.strip()
+    user = await _find_user_by_username(db, username)
+    if not user or user.role != UserRole.STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Bunday Amaliyot ID (login) ga ega talaba topilmadi.",
+        )
+
+    if not user.email or not user.is_email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ushbu talaba profilida tasdiqlangan email manzil mavjud emas. Iltimos, fakultet administratoriga murojaat qiling.",
+        )
+
+    now = datetime.now(UTC)
+    # Rate limit: 60 soniya ichida qayta so'rov qilinmasin
+    if (
+        user.temp_password_expires_at
+        and (user.temp_password_expires_at - timedelta(minutes=14)) > now
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Vaqtinchalik parol yaqinda yuborilgan. Iltimos, 1 daqiqadan so'ng qayta urinib ko'ring.",
+        )
+
+    import secrets
+    import string
+
+    # Tasodifiy 8 belgili xavfsiz vaqtinchalik parol
+    chars = string.ascii_letters + string.digits
+    temp_pw = "".join(secrets.choice(chars) for _ in range(8))
+
+    from app.core.security import hash_password_async
+
+    user.temp_password_hash = await hash_password_async(temp_pw)
+    user.temp_password_expires_at = now + timedelta(minutes=15)
+    user.temp_password_used = False
+    await db.commit()
+
+    from app.services import email as email_svc
+
+    sent = await email_svc.send_password_reset_email(user.email, user.full_name, temp_pw)
+    if not sent:
+        # Parol hech kimga yetib bormadi — bekor qilamiz, talaba darhol qayta so'ray olsin
+        # (aks holda 1 daqiqalik cheklov behuda ishlardi)
+        user.temp_password_hash = None
+        user.temp_password_expires_at = None
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Vaqtinchalik parolni emailga yuborishda xatolik yuz berdi. Iltimos, keyinroq qayta urinib ko'ring.",
+        )
+
+    masked = mask_email(user.email)
+    return {
+        "message": f"Vaqtinchalik bir martalik parol {masked} manziliga muvaffaqiyatli yuborildi.",
+        "masked_email": masked,
+    }

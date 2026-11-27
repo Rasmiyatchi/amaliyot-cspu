@@ -18,7 +18,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.academic import Direction, Group
+from app.models.area import Area
 from app.models.enums import AssignmentStatus, Semester
+from app.models.organization import Organization
 from app.models.practice_assignment import PracticeAssignment
 from app.models.practice_type import PracticeType
 from app.models.student import Student
@@ -268,18 +270,36 @@ def _changes_for(
     *,
     old_supervisor_name: str | None = None,
     new_supervisor_name: str | None = None,
+    labels: dict[str, tuple[str | None, str | None]] | None = None,
 ) -> list[BulkChange]:
+    """`labels` — {maydon: (eski nom, yangi nom)}: UUID o'rniga odamga tushunarli qiymat
+    (masalan tashkilot/hudud nomi)."""
+    all_labels = dict(labels or {})
+    all_labels["supervisor_id"] = (old_supervisor_name, new_supervisor_name)
     out: list[BulkChange] = []
     for key, new in payload.items():
         old = getattr(assignment, key)
         if _jsonable(old) != _jsonable(new):
             change = BulkChange(field=key, before=_jsonable(old), after=_jsonable(new))
-            if key == "supervisor_id":
-                # UUID o'rniga F.I.SH. ko'rsatish uchun
-                change.before_label = old_supervisor_name if old else None
-                change.after_label = new_supervisor_name if new else None
+            if key in all_labels:
+                old_label, new_label = all_labels[key]
+                change.before_label = old_label if old else None
+                change.after_label = new_label if new else None
             out.append(change)
     return out
+
+
+#: Obyekt maydonlari — o'zgarishi shartnomaga TEGMAYDI (oddiy tahrir)
+OBJECT_FIELDS = {"organization_id", "area_id"}
+#: Shu maydonlar o'zgarsa imzolanmagan shartnomalar qayta tuziladi (avvalgi xatti-harakat)
+CONTRACT_SYNC_FIELDS = {"supervisor_id", "start_date", "end_date"}
+
+
+async def _object_name(db: AsyncSession, model: Any, id_: UUID | None) -> str | None:
+    if not id_:
+        return None
+    obj = await db.get(model, id_)
+    return obj.name if obj else None
 
 
 async def bulk_update(
@@ -288,10 +308,18 @@ async def bulk_update(
     """Qaytaradi: (natija, audit metadata). dry_run=True — hech narsa yozilmaydi."""
     rows = await load_bulk_targets(db, data, user)
     payload = data.changes.model_dump(exclude_unset=True)
-    revalidate = {"supervisor_id", "start_date", "end_date"} & set(payload)
+    # Obyekt XOR: tashkilot tanlansa hudud tozalanadi va aksincha (sxema faqat bittasini oladi)
+    if payload.get("organization_id"):
+        payload["area_id"] = None
+    elif payload.get("area_id"):
+        payload["organization_id"] = None
+    revalidate = (CONTRACT_SYNC_FIELDS | OBJECT_FIELDS) & set(payload)
+    contract_sync = bool(CONTRACT_SYNC_FIELDS & set(payload))
     sup_map: dict[UUID, str] = {}
     if "supervisor_id" in payload and payload["supervisor_id"]:
         sup_map = await pa_svc._load_supervisor_names(db, {payload["supervisor_id"]})
+    new_org_name = await _object_name(db, Organization, payload.get("organization_id"))
+    new_area_name = await _object_name(db, Area, payload.get("area_id"))
 
     items: list[BulkUpdateItem] = []
     updated_ids: list[UUID] = []
@@ -309,6 +337,10 @@ async def bulk_update(
                 payload,
                 old_supervisor_name=row.get("supervisor_full_name"),
                 new_supervisor_name=sup_map.get(new_sup) if new_sup else None,
+                labels={
+                    "organization_id": (row.get("organization_name"), new_org_name),
+                    "area_id": (row.get("area_name"), new_area_name),
+                },
             )
             item = BulkUpdateItem(
                 assignment_id=assignment.id,
@@ -330,8 +362,8 @@ async def bulk_update(
                         student_id=assignment.student_id,
                         practice_type_id=assignment.practice_type_id,
                         academic_year_id=assignment.academic_year_id,
-                        organization_id=assignment.organization_id,
-                        area_id=assignment.area_id,
+                        organization_id=payload.get("organization_id", assignment.organization_id),
+                        area_id=payload.get("area_id", assignment.area_id),
                         supervisor_id=payload.get("supervisor_id", assignment.supervisor_id),
                         start_date=payload.get("start_date", assignment.start_date),
                         end_date=payload.get("end_date", assignment.end_date),
@@ -347,7 +379,7 @@ async def bulk_update(
                 for key, value in payload.items():
                     setattr(assignment, key, value)
                 updated_ids.append(assignment.id)
-                if revalidate:
+                if contract_sync:
                     contract_ids.append(assignment.id)
             items.append(item)
 
@@ -358,7 +390,8 @@ async def bulk_update(
         raise
 
     if not data.dry_run and contract_ids:
-        # Supervizor/muddat o'zgarsa imzolanmagan shartnomalar qayta tuziladi (o'zi commit qiladi)
+        # Supervizor/muddat o'zgarsa imzolanmagan shartnomalar qayta tuziladi (o'zi commit qiladi).
+        # Faqat obyekt o'zgarsa — shartnomaga tegilmaydi (foydalanuvchi talabi 2026-11-26).
         await pa_svc.sync_assignments_to_contracts(db, contract_ids)
 
     ok_count = sum(1 for i in items if i.ok)
@@ -388,7 +421,15 @@ async def bulk_update(
             {
                 "field": k,
                 "after": v,
-                "after_label": sup_map.get(v) if k == "supervisor_id" else None,
+                "after_label": (
+                    sup_map.get(v)
+                    if k == "supervisor_id"
+                    else new_org_name
+                    if k == "organization_id"
+                    else new_area_name
+                    if k == "area_id"
+                    else None
+                ),
             }
             for k, v in payload.items()
         ],

@@ -19,6 +19,9 @@ class SystemSettingsRead(BaseModel):
     min_practice_minutes: int
     force_password_change_students: bool
     force_password_change_supervisors: bool
+    #: Davomat nazorati (2026-11-26) — `extra.attendance_control` da saqlanadi (migratsiyasiz)
+    attendance_control_enabled: bool = False
+    attendance_threshold: int = 60
     extra: dict[str, Any]
     created_at: datetime
     updated_at: datetime
@@ -38,6 +41,11 @@ class SystemSettingsUpdate(BaseModel):
     min_practice_minutes: int | None = Field(None, ge=0, le=720)
     force_password_change_students: bool | None = None
     force_password_change_supervisors: bool | None = None
+    #: Davomat nazorati: yoqilsa — chegaradan past talabalar Super Admin'ga ogohlantirish
+    #: sifatida ko'rinadi. Kirish FAQAT admin tasdiqlagandan keyin cheklanadi (avtomatik emas).
+    attendance_control_enabled: bool | None = None
+    #: Past davomat chegarasi (%): bugungacha davomat shundan past bo'lsa — ogohlantirish
+    attendance_threshold: int | None = Field(None, ge=1, le=100)
 
 
 class AttendanceSettingsRead(BaseModel):

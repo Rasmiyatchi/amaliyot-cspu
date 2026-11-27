@@ -30,6 +30,9 @@ import { CircleMarker, MapContainer, Marker, Popup, TileLayer } from "react-leaf
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
+import { ActivePracticesPanel } from "@/components/admin/monitoring/active-practices-panel";
+import { AttendanceDashboardPanel } from "@/components/admin/monitoring/attendance-dashboard";
+import { DuplicateStudentsCard } from "@/components/admin/monitoring/duplicate-students-card";
 import { StatCard } from "@/components/admin/stat-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -509,49 +512,15 @@ export function MonitoringPage() {
 
         {/* 2. AMALIYOTLAR */}
         <TabsContent value="practices" className="m-0 space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base font-bold">
-                {t("adminMonitoring.practices.title")}
-              </CardTitle>
-              <CardDescription className="text-xs">
-                {t("adminMonitoring.practices.description")}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <MetricBox
-                  label={t("adminMonitoring.practices.total")}
-                  value={stats?.assignments?.total ?? 0}
-                />
-                <MetricBox
-                  label={t("adminMonitoring.practices.active")}
-                  value={stats?.assignments?.by_status?.active ?? 0}
-                  tone="success"
-                />
-                <MetricBox
-                  label={t("adminMonitoring.practices.draft")}
-                  value={stats?.assignments?.by_status?.draft ?? 0}
-                  tone="warning"
-                />
-                <MetricBox
-                  label={t("adminMonitoring.practices.completed")}
-                  value={stats?.assignments?.by_status?.completed ?? 0}
-                  tone="info"
-                />
-              </div>
-
-              {can("practice") && (
-                <div className="pt-2">
-                  <Button asChild size="sm" className="gap-2 text-xs">
-                    <Link to="/admin/assignments">
-                      {t("adminMonitoring.practices.manage")} <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
-                  </Button>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+          {/* 2026-11-26: faqat faol amaliyotlar, talaba jarayoni (bugungacha davomat) % */}
+          {activeTab === "practices" && <ActivePracticesPanel />}
+          {can("practice") && (
+            <Button asChild size="sm" variant="outline" className="gap-2 text-xs">
+              <Link to="/admin/assignments">
+                {t("adminMonitoring.practices.manage")} <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </Button>
+          )}
         </TabsContent>
 
         {/* 3. DAVOMAT */}
@@ -605,6 +574,8 @@ export function MonitoringPage() {
               </div>
             </CardContent>
           </Card>
+          {/* 2026-11-26: fakultet / yo'nalish / guruh / kurs kesimida davomat dashboardi */}
+          {activeTab === "attendance" && <AttendanceDashboardPanel />}
         </TabsContent>
 
         {/* 4. TOPSHIRIQLAR */}
@@ -806,6 +777,8 @@ export function MonitoringPage() {
               )}
             </CardContent>
           </Card>
+          {/* Bir xil F.I.Sh.li talabalar — ko'rish va birlashtirish faqat super admin uchun */}
+          {user?.role === "super_admin" && <DuplicateStudentsCard />}
         </TabsContent>
 
         {/* 8. XARITA */}

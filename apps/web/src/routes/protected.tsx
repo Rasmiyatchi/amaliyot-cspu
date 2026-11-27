@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
+import { ProfileCompletionReminder } from "@/components/profile/profile-completion-reminder";
 import { useBootstrap } from "@/hooks/use-bootstrap";
 import { landingPathFor } from "@/lib/routing";
 import { useAuthStore, type UserRole } from "@/stores/auth";
@@ -87,5 +88,13 @@ export function Protected({ allowed, permission, allowedPermissions }: Props) {
     }
   }
 
-  return <Outlet />;
+  // Profili to'liq bo'lmagan talaba bloklanmaydi — faqat eslatma (oyna + banner) ko'rsatiladi
+  const isStudentIncomplete = user.role === "student" && !user.is_profile_complete;
+
+  return (
+    <>
+      {isStudentIncomplete && <ProfileCompletionReminder key={user.id} user={user} />}
+      <Outlet />
+    </>
+  );
 }

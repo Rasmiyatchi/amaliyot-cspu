@@ -24,6 +24,7 @@ import {
 } from "@/components/admin/assignments/bulk-edit-dialog";
 import { AssignmentStatusBadge } from "@/components/admin/assignments/assignment-status-badge";
 import { AssignmentWizard } from "@/components/admin/assignments/assignment-wizard";
+import { FacetSelect } from "@/components/admin/assignments/facet-select";
 import { GroupSearchSelect } from "@/components/admin/assignments/group-search-select";
 import { OrganizationSearchSelect } from "@/components/admin/assignments/organization-search-select";
 import { ReassignDialog } from "@/components/admin/assignments/reassign-dialog";
@@ -54,8 +55,10 @@ import {
 import {
   downloadAssignmentsCsv,
   useAssignment,
+  useAssignmentFacets,
   useAssignments,
   type AssignmentFilters,
+  type FacetOption,
 } from "@/lib/api/assignments";
 import { useAcademicYears, useDirections } from "@/lib/api/academic";
 import { usePracticeTypes } from "@/lib/api/practice-types";
@@ -72,6 +75,19 @@ const STATUS_TABS: { value: string; labelKey: string }[] = [
 ];
 
 const COURSES = [1, 2, 3, 4, 5];
+
+type SelectOption = { id: string; label: string };
+
+/** Tanlangan qiymat facets'da bo'lmasa (joriy kombinatsiyada 0 ta) — "(0)" bilan qo'shiladi,
+ * aks holda Select bo'sh ko'rinib qolardi. */
+function withSelected(
+  options: SelectOption[],
+  selectedId: string | undefined,
+  selectedName: string | undefined,
+): SelectOption[] {
+  if (!selectedId || options.some((o) => o.id === selectedId)) return options;
+  return [...options, { id: selectedId, label: `${selectedName ?? "—"} (0)` }];
+}
 
 export function AssignmentsPage() {
   const { t } = useTranslation();
@@ -234,6 +250,54 @@ export function AssignmentsPage() {
     setPage(1);
   };
 
+  // O'zaro bog'liq filtrlar: biror filtr (yoki qidiruv) faol bo'lsa, qolgan ro'yxatlar faqat
+  // shu tanlovga mos HAQIQIY biriktirishlardagi variantlar bilan (soni bilan) ko'rsatiladi.
+  // Filtrsiz holatda — avvalgi to'liq qidiruvli ro'yxatlar (butun universitet).
+  const facetMode =
+    !!filters.search ||
+    !!filters.practice_type_id ||
+    !!filters.organization_id ||
+    !!filters.supervisor_id ||
+    !!filters.academic_year_id ||
+    !!filters.semester ||
+    !!filters.direction_id ||
+    filters.course !== undefined ||
+    !!filters.group_id;
+  const facetsQ = useAssignmentFacets(filters, { enabled: facetMode });
+  const facets = facetMode ? facetsQ.data : undefined;
+  const facetLoading = facetsQ.isFetching;
+  const groupName = (o: FacetOption) =>
+    o.course ? `${o.name} · ${t("common.courseN", { n: o.course })}` : o.name;
+
+  // Select'lar uchun: facets bo'lsa — faqat mos variantlar (+ tanlangan qiymat, mos kelmasa ham)
+  const typeOptions = facets
+    ? withSelected(
+        facets.practice_types.map((o) => ({ id: o.id, label: `${o.name} (${o.count})` })),
+        filters.practice_type_id,
+        (practiceTypes.data ?? []).find((p) => p.id === filters.practice_type_id)?.name,
+      )
+    : (practiceTypes.data ?? []).map((p) => ({ id: p.id, label: p.name }));
+  const directionOptions = facets
+    ? withSelected(
+        facets.directions.map((o) => ({
+          id: o.id,
+          label: `${o.code ? `${o.code} · ` : ""}${o.name} (${o.count})`,
+        })),
+        filters.direction_id,
+        (directionsQ.data?.items ?? []).find((d) => d.id === filters.direction_id)?.name,
+      )
+    : (directionsQ.data?.items ?? []).map((d) => ({ id: d.id, label: `${d.code} · ${d.name}` }));
+  const courseOptions = facets
+    ? withSelected(
+        facets.courses.map((c) => ({
+          id: String(c.value),
+          label: `${t("common.courseN", { n: c.value })} (${c.count})`,
+        })),
+        filters.course !== undefined ? String(filters.course) : undefined,
+        filters.course !== undefined ? t("common.courseN", { n: filters.course }) : undefined,
+      ).sort((a, b) => Number(a.id) - Number(b.id))
+    : COURSES.map((c) => ({ id: String(c), label: t("common.courseN", { n: c }) }));
+
   return (
     <div className="container max-w-7xl py-8">
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
@@ -314,30 +378,56 @@ export function AssignmentsPage() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL}>{t("adminAssignments.allTypes")}</SelectItem>
-            {(practiceTypes.data ?? []).map((pt) => (
-              <SelectItem key={pt.id} value={pt.id}>
-                {pt.name}
+            {typeOptions.map((o) => (
+              <SelectItem key={o.id} value={o.id}>
+                {o.label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
         <div className="w-full sm:w-[220px]">
-          <OrganizationSearchSelect
-            value={filters.organization_id ?? ""}
-            onValueChange={(v) => setFilter({ organization_id: v ? (v as UUID) : undefined })}
-            placeholder={t("adminAssignments.allOrganizations")}
-            noneLabel={t("adminAssignments.allOrganizations")}
-            includeInactive
-          />
+          {facets ? (
+            <FacetSelect
+              value={filters.organization_id ?? ""}
+              onValueChange={(v) => setFilter({ organization_id: v ? (v as UUID) : undefined })}
+              options={facets.organizations}
+              loading={facetLoading}
+              placeholder={t("adminAssignments.allOrganizations")}
+              noneLabel={t("adminAssignments.allOrganizations")}
+              searchPlaceholder={t("assignmentsSearchSelect.searchOrganization")}
+              emptyText={t("adminAssignments.facets.noMatch")}
+            />
+          ) : (
+            <OrganizationSearchSelect
+              value={filters.organization_id ?? ""}
+              onValueChange={(v) => setFilter({ organization_id: v ? (v as UUID) : undefined })}
+              placeholder={t("adminAssignments.allOrganizations")}
+              noneLabel={t("adminAssignments.allOrganizations")}
+              includeInactive
+            />
+          )}
         </div>
         <div className="w-full sm:w-[220px]">
-          <SupervisorSearchSelect
-            value={filters.supervisor_id ?? ""}
-            onValueChange={(v) => setFilter({ supervisor_id: v ? (v as UUID) : undefined })}
-            placeholder={t("adminAssignments.allSupervisors")}
-            noneLabel={t("adminAssignments.allSupervisors")}
-            includeInactive
-          />
+          {facets ? (
+            <FacetSelect
+              value={filters.supervisor_id ?? ""}
+              onValueChange={(v) => setFilter({ supervisor_id: v ? (v as UUID) : undefined })}
+              options={facets.supervisors}
+              loading={facetLoading}
+              placeholder={t("adminAssignments.allSupervisors")}
+              noneLabel={t("adminAssignments.allSupervisors")}
+              searchPlaceholder={t("assignmentsSearchSelect.searchSupervisor")}
+              emptyText={t("adminAssignments.facets.noMatch")}
+            />
+          ) : (
+            <SupervisorSearchSelect
+              value={filters.supervisor_id ?? ""}
+              onValueChange={(v) => setFilter({ supervisor_id: v ? (v as UUID) : undefined })}
+              placeholder={t("adminAssignments.allSupervisors")}
+              noneLabel={t("adminAssignments.allSupervisors")}
+              includeInactive
+            />
+          )}
         </div>
         <Select
           value={filters.academic_year_id ?? ALL}
@@ -389,9 +479,9 @@ export function AssignmentsPage() {
           </SelectTrigger>
           <SelectContent className="max-h-[300px]">
             <SelectItem value={ALL}>{t("adminAssignments.allDirections")}</SelectItem>
-            {(directionsQ.data?.items ?? []).map((d) => (
-              <SelectItem key={d.id} value={d.id}>
-                {d.code} · {d.name}
+            {directionOptions.map((o) => (
+              <SelectItem key={o.id} value={o.id}>
+                {o.label}
               </SelectItem>
             ))}
           </SelectContent>
@@ -410,22 +500,36 @@ export function AssignmentsPage() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL}>{t("adminAssignments.allCourses")}</SelectItem>
-            {COURSES.map((c) => (
-              <SelectItem key={c} value={String(c)}>
-                {t("common.courseN", { n: c })}
+            {courseOptions.map((o) => (
+              <SelectItem key={o.id} value={o.id}>
+                {o.label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
         <div className="w-full sm:w-[200px]">
-          <GroupSearchSelect
-            value={filters.group_id ?? ""}
-            onValueChange={(v) => setFilter({ group_id: v ? (v as UUID) : undefined })}
-            directionId={filters.direction_id}
-            course={filters.course}
-            placeholder={t("adminAssignments.allGroups")}
-            noneLabel={t("adminAssignments.allGroups")}
-          />
+          {facets ? (
+            <FacetSelect
+              value={filters.group_id ?? ""}
+              onValueChange={(v) => setFilter({ group_id: v ? (v as UUID) : undefined })}
+              options={facets.groups}
+              getName={groupName}
+              loading={facetLoading}
+              placeholder={t("adminAssignments.allGroups")}
+              noneLabel={t("adminAssignments.allGroups")}
+              searchPlaceholder={t("assignmentsSearchSelect.searchGroup")}
+              emptyText={t("adminAssignments.facets.noMatch")}
+            />
+          ) : (
+            <GroupSearchSelect
+              value={filters.group_id ?? ""}
+              onValueChange={(v) => setFilter({ group_id: v ? (v as UUID) : undefined })}
+              directionId={filters.direction_id}
+              course={filters.course}
+              placeholder={t("adminAssignments.allGroups")}
+              noneLabel={t("adminAssignments.allGroups")}
+            />
+          )}
         </div>
         {hasActiveFilters && (
           <Button variant="ghost" onClick={clearFilters}>

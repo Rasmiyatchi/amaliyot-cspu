@@ -69,6 +69,17 @@ class Settings(BaseSettings):
     LOGIN_MAX_FAILS_PER_USER: int = 10
     LOGIN_MAX_FAILS_PER_IP: int = 300
 
+    # ─── SMTP Email ───────────────────────────────────────
+    # Login/parol faqat muhitdan (.env / .env.prod) olinadi; bo'sh bo'lsa email yuborilmaydi
+    # (email.py ogohlantirish yozadi va False qaytaradi).
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
+    SMTP_FROM_NAME: str = "CHDPU Amaliyot Platformasi"
+    SMTP_TLS: bool = True
+
 
 def _is_placeholder_secret(value: str) -> bool:
     """Namuna (.env.example) yoki juda qisqa kalit — ommaviy repoda ko'rinib turadi."""

@@ -95,6 +95,13 @@ class TaskTemplate(UUIDMixin, TimestampMixin, Base):
     )
     is_active: Mapped[bool] = mapped_column(default=True, server_default="true")
 
+    # Umumiy deadline (2026-11-27). Talabaga alohida (Task.due_date) qo'yilmagan bo'lsa amal
+    # qiladi — faqat shu sana tushgan o'quv yilidagi biriktirishlarga (shablon yildan-yilga
+    # qayta ishlatiladi: eski sana yangi yil amaliyotlarini "muddati o'tgan" qilmasin).
+    due_date: Mapped[date | None] = mapped_column(
+        Date, nullable=True, comment="Umumiy deadline (individual Task.due_date ustun turadi)"
+    )
+
     def __repr__(self) -> str:
         return f"<TaskTemplate {self.course}-kurs {self.semester} {self.title[:40]}>"
 

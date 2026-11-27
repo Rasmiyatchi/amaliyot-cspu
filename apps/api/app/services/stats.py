@@ -30,6 +30,7 @@ from app.models.task import JournalEntry, LessonAnalysis, Task, TaskTemplate
 from app.models.user import User
 from app.services.attendance import today_uzb  # Toshkent sanasi (UTC emas)
 from app.services.attendance_stats import compute_percent, expected_days
+from app.services.pending_reviews import pending_counts
 
 
 async def _capacity_alerts(db: AsyncSession) -> list[dict[str, Any]]:
@@ -305,22 +306,13 @@ async def admin_overview(db: AsyncSession) -> dict[str, Any]:
     for s, c in task_rows:
         tasks_by_status[s.value] = c
 
-    # Pending reviews (supervisor/admin ko'rishi kerak)
-    pending_tasks = tasks_by_status.get("submitted", 0)
-    pending_journals = (
-        await db.execute(
-            select(func.count(JournalEntry.id)).where(
-                JournalEntry.status == JournalStatus.SUBMITTED
-            )
-        )
-    ).scalar_one()
-    pending_analyses = (
-        await db.execute(
-            select(func.count(LessonAnalysis.id)).where(
-                LessonAnalysis.status == JournalStatus.SUBMITTED
-            )
-        )
-    ).scalar_one()
+    # Pending reviews (supervisor/admin ko'rishi kerak) — "Baholanmagan ishlar" ro'yxati bilan
+    # bir xil qoida: faqat faol (qoralama/jarayonda, arxivlanmagan) biriktirishlar ishlari.
+    # Ilgari bekor qilingan biriktirishlar ishlari ham sanalib, son hech qachon kamaymasdi.
+    counts = await pending_counts(db)
+    pending_tasks = counts["tasks"]
+    pending_journals = counts["journals"]
+    pending_analyses = counts["analyses"]
 
     return {
         "students": {
@@ -449,9 +441,13 @@ async def supervisor_overview(
     if semester:
         stmt = stmt.where(PracticeAssignment.semester == semester)
 
-    assignments = (await db.execute(stmt)).scalars().all()
+    rows = (await db.execute(stmt.add_columns(PracticeAssignment.status))).all()
+    assignments = [r[0] for r in rows]
     if not assignments:
         return _empty_supervisor_overview()
+    # Bekor qilingan biriktirishdagi ishlar baholanmaydi — "kutilayotgan tasdiqlar"ga kirmaydi
+    # (yakunlangan — kiradi: supervizor baholashni yakunlashi mumkin)
+    reviewable = [r[0] for r in rows if r[1] != AssignmentStatus.CANCELLED]
 
     today = today_uzb()
 
@@ -477,7 +473,7 @@ async def supervisor_overview(
     pending_tasks = (
         await db.execute(
             select(func.count(Task.id)).where(
-                Task.assignment_id.in_(assignments),
+                Task.assignment_id.in_(reviewable),
                 Task.status == TaskStatus.SUBMITTED,
             )
         )
@@ -485,7 +481,7 @@ async def supervisor_overview(
     pending_journals = (
         await db.execute(
             select(func.count(JournalEntry.id)).where(
-                JournalEntry.assignment_id.in_(assignments),
+                JournalEntry.assignment_id.in_(reviewable),
                 JournalEntry.status == JournalStatus.SUBMITTED,
             )
         )
@@ -493,7 +489,7 @@ async def supervisor_overview(
     pending_analyses = (
         await db.execute(
             select(func.count(LessonAnalysis.id)).where(
-                LessonAnalysis.assignment_id.in_(assignments),
+                LessonAnalysis.assignment_id.in_(reviewable),
                 LessonAnalysis.status == JournalStatus.SUBMITTED,
             )
         )

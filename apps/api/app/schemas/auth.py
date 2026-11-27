@@ -53,6 +53,8 @@ class UserMeResponse(BaseModel):
     username: str
     # str (EmailStr emas): bazadagi eski noto'g'ri email kirishni butunlay to'sib qo'ymasin
     email: str | None
+    is_email_verified: bool = False
+    is_profile_complete: bool = True
     role: UserRole
     first_name: str
     last_name: str
@@ -68,6 +70,19 @@ class UserMeResponse(BaseModel):
     permissions: list[str] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class SendEmailCodeRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=255)
+
+
+class VerifyEmailCodeRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=255)
+    code: str = Field(..., min_length=6, max_length=6)
+
+
+class ForgotPasswordRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=64, description="12-xonali Amaliyot ID (login)")
 
 
 class ChangePasswordRequest(BaseModel):

@@ -22,6 +22,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 
 import { AttendanceStatusBadge } from "@/components/admin/attendance/attendance-status-badge";
+import { AttendanceWarningsBanner } from "@/components/admin/attendance-control/attendance-warnings-banner";
 import { formatTashkentDateTime } from "@/components/attendance/attendance-date-utils";
 import { StatCard } from "@/components/admin/stat-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -172,6 +173,9 @@ export function AdminHome() {
               </div>
             </div>
           )}
+
+          {/* 2026-11-26: past davomat ogohlantirishlari (faqat Super Admin) */}
+          <AttendanceWarningsBanner enabled={isSuperAdmin} />
 
           {stats.pending_reviews.total > 0 && (
             <Alert>

@@ -1,9 +1,10 @@
-import { BookOpen, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { BookOpen, CalendarClock, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { TaskTemplateFormDialog } from "@/components/admin/task-templates/task-template-form-dialog";
+import { formatTashkentDate } from "@/components/attendance/attendance-date-utils";
 import {
   TaskCategoryBadge,
   TaskTypeLabel,
@@ -22,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { dateLocale } from "@/i18n";
 import { usePracticeTypes } from "@/lib/api/practice-types";
 import {
   useDeleteTaskTemplate,
@@ -262,6 +264,18 @@ export function TaskTemplatesPage() {
                             )}
                             {tpl.month_hint && (
                               <span className="font-medium text-slate-600 dark:text-slate-400">{tpl.month_hint}</span>
+                            )}
+                            {tpl.due_date && (
+                              <Badge
+                                variant="outline"
+                                className="gap-1 border-amber-500/30 bg-amber-500/5 font-medium text-amber-700 dark:text-amber-400"
+                                title={t("adminTaskTemplates.dueDateTitle")}
+                              >
+                                <CalendarClock className="h-3 w-3" />
+                                {t("adminTaskTemplates.dueDate", {
+                                  date: formatTashkentDate(tpl.due_date, dateLocale()),
+                                })}
+                              </Badge>
                             )}
                           </div>
                           {tpl.description && (

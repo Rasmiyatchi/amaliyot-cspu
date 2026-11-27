@@ -18,6 +18,9 @@ class PendingReviewRow(BaseModel):
     student_hemis_id: str
     student_full_name: str
     group_name: str | None = None
+    #: 2026-11-26: yo'nalish va kurs (biriktirish paytidagi snapshot, bo'lmasa guruh kursi)
+    direction_name: str | None = None
+    course: int | None = None
     faculty_name: str | None = None
     practice_type_name: str | None = None
     supervisor_full_name: str | None = None

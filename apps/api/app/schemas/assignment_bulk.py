@@ -96,12 +96,26 @@ class ReassignResult(BaseModel):
 
 class AssignmentBulkChanges(BaseModel):
     """O'zgartiriladigan maydonlar — faqat yuborilganlari qo'llanadi (`exclude_unset`).
-    `supervisor_id: null` — supervizorni olib tashlash."""
+    `supervisor_id: null` — supervizorni olib tashlash.
+
+    Amaliyot obyekti: `organization_id` YOKI `area_id` — faqat bittasi (qiymat bilan) yuboriladi;
+    ikkinchisi serverda avtomatik tozalanadi (tashkilot ↔ hudud almashtirish). Obyekt
+    o'zgarishi shartnomaga tegmaydi — oddiy tahrir."""
 
     required_weekdays: RequiredWeekdays = None
     supervisor_id: UUID | None = None
     start_date: date | None = None
     end_date: date | None = None
+    organization_id: UUID | None = None
+    area_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def _object_xor(self) -> "AssignmentBulkChanges":
+        if self.model_fields_set & {"organization_id", "area_id"} and bool(
+            self.organization_id
+        ) == bool(self.area_id):
+            raise ValueError("Amaliyot obyekti: tashkilot yoki hududdan faqat bittasini tanlang")
+        return self
 
 
 class AssignmentBulkUpdateRequest(BaseModel):

@@ -18,6 +18,7 @@ import {
   MAX_PRACTICE_MINUTES,
   parsePracticeMinutes,
 } from "@/components/attendance/practice-duration";
+import { AttendanceControlCard } from "@/components/admin/attendance-control/attendance-control-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -313,6 +314,9 @@ export function SystemSettingsPage() {
               )}
             </CardContent>
           </Card>
+
+          {/* Davomat nazorati (2026-11-26) — o'z saqlash tugmasi bilan */}
+          <AttendanceControlCard settings={data} />
 
           {/* Kirish: birinchi kirishda parolni majburiy almashtirish */}
           <Card>

@@ -6,7 +6,12 @@ import { useAuthStore } from "@/stores/auth";
 // 401 bo'lsa refresh qilinmaydigan endpointlar: login (noto'g'ri parol), refresh va
 // logout (aylanma chaqiruv). /auth/me, parol almashtirish, avatar — oddiy endpointlar:
 // access token muddati tugaganda ular ham refresh qilib qayta yuborilishi kerak.
-const NO_REFRESH_PATHS = ["/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout"];
+const NO_REFRESH_PATHS = [
+  "/api/v1/auth/login",
+  "/api/v1/auth/refresh",
+  "/api/v1/auth/logout",
+  "/api/v1/auth/forgot-password",
+];
 
 function skipsRefresh(pathname: string): boolean {
   return NO_REFRESH_PATHS.includes(pathname.replace(/\/+$/, ""));

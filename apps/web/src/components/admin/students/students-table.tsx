@@ -2,6 +2,7 @@ import { FileCheck2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { ListPagination } from "@/components/admin/students/list-pagination";
+import { StudentAvatar } from "@/components/admin/students/student-avatar";
 import { StudentStatusBadge } from "@/components/admin/students/students-status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -118,13 +119,8 @@ export function StudentsTable({
                 )}
                 <TableCell>
                   <div className="flex items-center gap-3">
-                    <div
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold"
-                      aria-hidden="true"
-                    >
-                      {s.last_name.charAt(0)}
-                      {s.first_name.charAt(0)}
-                    </div>
+                    {/* Profil rasmi (yo'q bo'lsa initsiallar) */}
+                    <StudentAvatar student={s} className="h-8 w-8 text-xs" />
                     <div className="min-w-0">
                       {/* Klaviatura bilan ham ochilsin: qator bosilishi bilan bir xil */}
                       <button

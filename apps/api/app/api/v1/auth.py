@@ -1,6 +1,7 @@
 """Auth endpoints: /login, /refresh, /logout, /me + profile + password + avatar."""
 
-from typing import Annotated
+import re
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import (
@@ -24,12 +25,15 @@ from app.models.user import User
 from app.schemas.auth import (
     ChangePasswordRequest,
     ForceChangePasswordRequest,
+    ForgotPasswordRequest,
     LoginRequest,
     ProfileUpdateRequest,
     RevokeResult,
+    SendEmailCodeRequest,
     SessionRead,
     TokenResponse,
     UserMeResponse,
+    VerifyEmailCodeRequest,
 )
 from app.services import audit_log as audit
 from app.services.auth import (
@@ -39,10 +43,13 @@ from app.services.auth import (
     list_sessions,
     must_change_password_now,
     refresh_tokens,
+    request_password_reset,
     revoke_all_refresh_tokens,
     revoke_other_sessions,
     revoke_session,
+    send_email_verification_code,
     session_id_for_token,
+    verify_email_code,
 )
 from app.services.auth import (
     logout as logout_service,
@@ -224,6 +231,10 @@ async def _me_response(db: SessionDep, user: User) -> UserMeResponse:
     """`must_change_password` — bayroq emas, hozir amal qiladigan talab (sozlamaga qarab)."""
     out = UserMeResponse.model_validate(user)
     out.must_change_password = await must_change_password_now(db, user)
+    out.is_email_verified = bool(user.is_email_verified)
+    out.is_profile_complete = bool(user.is_profile_complete)
+    if user.avatar_url:
+        out.avatar_url = user.avatar_url.replace("\\", "/")
     return out
 
 
@@ -245,6 +256,26 @@ async def update_me(
         # Talaba familiya, ism va otasining ismini o'zgartira olmaydi — faqat email va telefon
         for restricted_key in ("first_name", "last_name", "middle_name"):
             payload.pop(restricted_key, None)
+
+    # Telefon raqami tekshiruvi (TZ item 2: +998 XX XXX XX XX)
+    if "phone" in payload and payload["phone"]:
+        raw_phone = str(payload["phone"]).strip()
+        phone_digits = re.sub(r"[^\d+]", "", raw_phone)
+        if not re.match(r"^\+998\d{9}$", phone_digits):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "Telefon raqami O'zbekiston formatida (+998 XX XXX XX XX) bo'lishi shart",
+            )
+        payload["phone"] = phone_digits
+
+    # Email o'zgarsa — yangi email qayta tasdiqlanishi shart (TZ item 3)
+    if "email" in payload:
+        new_email = (payload["email"] or "").strip().lower() or None
+        if new_email != (user.email or "").lower():
+            user.is_email_verified = False
+            user.email_verified_at = None
+        payload["email"] = new_email
+
     for key, value in payload.items():
         setattr(user, key, value)
     try:
@@ -275,6 +306,7 @@ async def change_my_password(
         )
     user.password_hash = await hash_password_async(data.new_password)
     user.must_change_password = False
+    user.password_reset_required = False
     # Boshqa qurilma/brauzerlardagi sessiyalar yopiladi; joriy brauzer saqlanadi
     await revoke_all_refresh_tokens(db, user.id, keep_token=rt)
     await db.commit()
@@ -302,6 +334,7 @@ async def force_change_my_password(
         )
     user.password_hash = await hash_password_async(data.new_password)
     user.must_change_password = False
+    user.password_reset_required = False
     await revoke_all_refresh_tokens(db, user.id, keep_token=rt)
     await db.commit()
 
@@ -318,13 +351,56 @@ async def upload_avatar(
 ) -> UserMeResponse:
     from app.services import uploads as uploads_svc
 
-    if not (file.content_type or "").startswith("image/"):
+    ext = (file.filename or "").split(".")[-1].lower()
+    content_type = (file.content_type or "").lower()
+    if not content_type.startswith("image/") and ext not in ("jpg", "jpeg", "png", "webp"):
         raise HTTPException(
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             "Faqat rasm fayllari (jpg, png, webp)",
         )
-    attachment = await uploads_svc.save_file(db, file, user)
-    user.avatar_url = f"/api/v1/uploads/file/{attachment['path']}"
+    attachment = await uploads_svc.save_file(
+        db, file, user, allowed_extensions={"jpg", "jpeg", "png", "webp"}
+    )
+    posix_path = attachment["path"].replace("\\", "/")
+    user.avatar_url = f"/api/v1/uploads/file/{posix_path}"
     await db.commit()
     await db.refresh(user)
     return await _me_response(db, user)
+
+
+@router.post(
+    "/email/send-code",
+    summary="Email tasdiqlash uchun 6-xonali kod yuborish (TZ item 3)",
+)
+async def send_email_code(
+    data: SendEmailCodeRequest,
+    db: SessionDep,
+    user: CurrentUser,
+) -> dict[str, Any]:
+    return await send_email_verification_code(db, user, data.email)
+
+
+@router.post(
+    "/email/verify-code",
+    response_model=UserMeResponse,
+    summary="Email kodini tekshirib tasdiqlash (TZ item 3)",
+)
+async def verify_code(
+    data: VerifyEmailCodeRequest,
+    db: SessionDep,
+    user: CurrentUser,
+) -> UserMeResponse:
+    updated = await verify_email_code(db, user, data.email, data.code)
+    return await _me_response(db, updated)
+
+
+@router.post(
+    "/forgot-password",
+    summary="Amaliyot ID (login) orqali vaqtinchalik parol so'rash (TZ item 5)",
+)
+async def forgot_password(
+    data: ForgotPasswordRequest,
+    db: SessionDep,
+    request: Request,
+) -> dict[str, str]:
+    return await request_password_reset(db, data.username, request)

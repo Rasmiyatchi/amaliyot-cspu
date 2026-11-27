@@ -18,8 +18,27 @@ from app.models.system_settings import SystemSettings
 _cache: SystemSettings | None = None
 _cache_lock = asyncio.Lock()
 
+#: Davomat nazorati `extra` JSONB ichida (migratsiyasiz) — kalit va standart qiymatlar
+ATTENDANCE_CONTROL_KEY = "attendance_control"
+DEFAULT_ATTENDANCE_THRESHOLD = 60
+_ATTENDANCE_FIELDS = {
+    "attendance_control_enabled": "enabled",
+    "attendance_threshold": "threshold",
+}
+
+
+def attendance_control(s: SystemSettings) -> tuple[bool, int]:
+    """(yoqilganmi, chegara %) — `extra` bo'lmasa yoki buzuq bo'lsa standart qiymatlar."""
+    raw = (s.extra or {}).get(ATTENDANCE_CONTROL_KEY)
+    cfg = raw if isinstance(raw, dict) else {}
+    threshold = cfg.get("threshold")
+    if not isinstance(threshold, int) or not 1 <= threshold <= 100:
+        threshold = DEFAULT_ATTENDANCE_THRESHOLD
+    return bool(cfg.get("enabled", False)), threshold
+
 
 def _to_dict(s: SystemSettings) -> dict[str, Any]:
+    enabled, threshold = attendance_control(s)
     return {
         "id": s.id,
         "site_name": s.site_name,
@@ -32,6 +51,8 @@ def _to_dict(s: SystemSettings) -> dict[str, Any]:
         "min_practice_minutes": s.min_practice_minutes,
         "force_password_change_students": s.force_password_change_students,
         "force_password_change_supervisors": s.force_password_change_supervisors,
+        "attendance_control_enabled": enabled,
+        "attendance_threshold": threshold,
         "extra": s.extra or {},
         "created_at": s.created_at,
         "updated_at": s.updated_at,
@@ -59,6 +80,17 @@ async def update_settings(db: AsyncSession, data: BaseModel) -> dict[str, Any]:
     global _cache
     s = await ensure_settings(db)
     payload = data.model_dump(exclude_unset=True)
+    # Davomat nazorati maydonlari — ustun emas, `extra` JSONB ichiga yoziladi. Yangi dict
+    # tayinlanadi (joyida o'zgartirish SQLAlchemy'da o'zgarish sifatida aniqlanmaydi).
+    control = {k: payload.pop(k) for k in list(payload) if k in _ATTENDANCE_FIELDS}
+    control = {k: v for k, v in control.items() if v is not None}
+    if control:
+        extra = dict(s.extra or {})
+        cfg = dict(extra.get(ATTENDANCE_CONTROL_KEY) or {})
+        for key, value in control.items():
+            cfg[_ATTENDANCE_FIELDS[key]] = value
+        extra[ATTENDANCE_CONTROL_KEY] = cfg
+        s.extra = extra
     for key, value in payload.items():
         setattr(s, key, value)
     await db.commit()

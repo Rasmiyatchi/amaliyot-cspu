@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { ListPagination } from "@/components/admin/students/list-pagination";
 import { formatTashkentDateTime } from "@/components/attendance/attendance-date-utils";
 import { describeRequestError } from "@/components/attendance/request-error";
+import { LinkifiedText } from "@/components/linkified-text";
 import {
   NOTIFICATION_ACCENTS,
   NOTIFICATION_DATA_FIELDS,
@@ -106,7 +107,8 @@ function NotificationDetail({ n }: { n: Notification }) {
 
       {n.body && (
         <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground/90">
-          {n.body}
+          {/* Ichidagi havolalar bosiladigan (ommaviy xabarlar) */}
+          <LinkifiedText text={n.body} />
         </p>
       )}
 

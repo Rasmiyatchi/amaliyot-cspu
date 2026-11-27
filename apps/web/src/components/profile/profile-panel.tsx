@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -41,6 +42,8 @@ export function ProfilePanel({ active }: PanelProps) {
   const [newPwd, setNewPwd] = useState("");
   const [newPwd2, setNewPwd2] = useState("");
   const [showPwd, setShowPwd] = useState(false);
+  const [previewAvatar, setPreviewAvatar] = useState<string | null>(null);
+  const [imgError, setImgError] = useState(false);
 
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -125,16 +128,34 @@ export function ProfilePanel({ active }: PanelProps) {
 
   const handleAvatarSelect = async (file: File | null) => {
     if (!file) return;
+
+    const ext = file.name.split(".").pop()?.toLowerCase() || "";
+    const isImage = file.type.startsWith("image/") || ["jpg", "jpeg", "png", "webp"].includes(ext);
+    if (!isImage) {
+      toast.error(t("completeProfile.avatarTypeErr", "Faqat JPG yoki PNG formatidagi rasm yuklang"));
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error(t("completeProfile.avatarSizeErr", "Rasm hajmi 5 MB dan oshmasligi kerak"));
+      return;
+    }
+
+    const localUrl = URL.createObjectURL(file);
+    setPreviewAvatar(localUrl);
+    setImgError(false);
+
     try {
       await uploadAvatar.mutateAsync(file);
       toast.success(t("profileDialog.avatarUpdated"));
     } catch (e) {
+      setPreviewAvatar(null);
       toast.error(e instanceof Error ? e.message : t("common.error"));
     }
   };
 
   const initials = (lastName[0] ?? "") + (firstName[0] ?? "");
   const togglePwdLabel = showPwd ? t("auth.login.hide") : t("auth.login.show");
+  const avatarSrc = previewAvatar || user.avatar_url;
 
   return (
     <div className="space-y-4">
@@ -148,10 +169,11 @@ export function ProfilePanel({ active }: PanelProps) {
           aria-label={t("profileDialog.changeAvatar")}
           disabled={uploadAvatar.isPending}
         >
-          {user.avatar_url ? (
+          {avatarSrc && !imgError ? (
             <img
-              src={user.avatar_url}
+              src={avatarSrc}
               alt={t("profileDialog.avatarAlt")}
+              onError={() => setImgError(true)}
               className="h-16 w-16 sm:h-20 sm:w-20 rounded-full object-cover"
             />
           ) : (
@@ -176,7 +198,7 @@ export function ProfilePanel({ active }: PanelProps) {
         <input
           ref={fileRef}
           type="file"
-          accept="image/*"
+          accept="image/jpeg,image/png,image/jpg,image/webp"
           className="hidden"
           onChange={(e) => {
             const input = e.currentTarget;
@@ -253,9 +275,22 @@ export function ProfilePanel({ active }: PanelProps) {
               )}
             </div>
             <div>
-              <Label htmlFor="prof-email" className="text-xs sm:text-sm">
-                {t("profileDialog.email")}
-              </Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="prof-email" className="text-xs sm:text-sm">
+                  {t("profileDialog.email")}
+                </Label>
+                {isStudent && user.email && (
+                  user.is_email_verified && user.email === email ? (
+                    <Badge variant="outline" className="text-[10px] py-0 border-emerald-500/30 text-emerald-600 bg-emerald-500/10">
+                      {t("completeProfile.verified", "Tasdiqlangan")}
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="text-[10px] py-0 border-amber-500/30 text-amber-600 bg-amber-500/10">
+                      {t("completeProfile.notVerified", "Tasdiqlanmagan")}
+                    </Badge>
+                  )
+                )}
+              </div>
               <Input
                 id="prof-email"
                 type="email"

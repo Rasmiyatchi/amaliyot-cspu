@@ -10,6 +10,7 @@ import { LanguageSwitcher } from "@/components/language-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ForgotPasswordDialog } from "@/components/auth/forgot-password-dialog";
 import { useBootstrap } from "@/hooks/use-bootstrap";
 import { login } from "@/lib/auth-api";
 import { DeviceStorageError } from "@/lib/device-id";
@@ -98,6 +99,7 @@ export function Login() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<LoginError | null>(null);
 
@@ -236,6 +238,16 @@ export function Login() {
               </div>
             </label>
 
+            <div className="flex justify-end -mt-2 mb-1">
+              <button
+                type="button"
+                onClick={() => setForgotOpen(true)}
+                className="text-xs text-primary hover:underline font-medium cursor-pointer"
+              >
+                {t("auth.login.forgotPassword", "Parolni unutdingizmi?")}
+              </button>
+            </div>
+
             {error?.kind === "blocked" && (
               <Alert variant="destructive" className="text-left">
                 <ShieldAlert className="h-4 w-4" />
@@ -264,6 +276,12 @@ export function Login() {
             <LockKeyhole aria-hidden="true" /> {t("auth.login.secureNote")}
           </small>
         </div>
+
+        <ForgotPasswordDialog
+          open={forgotOpen}
+          onOpenChange={setForgotOpen}
+          onSuccess={(u) => setUsername(u)}
+        />
       </section>
     </main>
   );

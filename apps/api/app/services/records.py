@@ -21,6 +21,7 @@ from app.models.enums import (
     AttendanceDayStatus,
     DegreeType,
     EducationForm,
+    Semester,
     StudentStatus,
 )
 from app.models.organization import Organization
@@ -52,7 +53,12 @@ async def list_records(
     is_archived: bool = False,
     faculty_id: UUID | None = None,
     status: AssignmentStatus | None = None,
+    supervisor_ids: list[UUID] | None = None,
+    semester: Semester | None = None,
+    assignment_id: UUID | None = None,
 ) -> list[dict[str, Any]]:
+    """`supervisor_ids` / `semester` / `assignment_id` — amaliyot rahbarining o'z qaydnomasi
+    uchun (2026-11-27). Berilmasa (standart) — avvalgidek, admin qaydnomasiga ta'sir yo'q."""
     sup_user = User.__table__.alias("sup_user")
     stmt = (
         select(
@@ -114,6 +120,12 @@ async def list_records(
         stmt = stmt.where(PracticeAssignment.group_id == group_id)
     if supervisor_id:
         stmt = stmt.where(PracticeAssignment.supervisor_id == supervisor_id)
+    if supervisor_ids is not None:
+        stmt = stmt.where(PracticeAssignment.supervisor_id.in_(supervisor_ids))
+    if semester:
+        stmt = stmt.where(PracticeAssignment.semester == semester)
+    if assignment_id:
+        stmt = stmt.where(PracticeAssignment.id == assignment_id)
     if education_form:
         stmt = stmt.where(Student.education_form == education_form)
     if degree_type:
@@ -210,6 +222,56 @@ async def list_records(
             }
         )
     return rows
+
+
+async def supervisor_qaydnoma_rows(
+    db: AsyncSession,
+    user: User,
+    *,
+    academic_year_id: str | None = None,
+    semester: Semester | None = None,
+    assignment_id: UUID | None = None,
+) -> list[dict[str, Any]]:
+    """Amaliyot rahbarining qaydnomasi (2026-11-27): o'ziga biriktirilgan BARCHA talabalar —
+    baholangan va baholanmagan (bahosi "—"). "Talabalarim" sahifasi bilan bir xil doira:
+    o'quv yili berilmasa faol yil, `"all"` — barcha yillar; bekor qilingan va arxivlangan
+    biriktirishlar kirmaydi (admin qaydnomasi qoidasi). `assignment_id` — bitta talaba.
+    """
+    from fastapi import HTTPException, status
+
+    from app.models.academic import AcademicYear
+
+    supervisor_ids = list(
+        (await db.execute(select(Supervisor.id).where(Supervisor.user_id == user.id)))
+        .scalars()
+        .all()
+    )
+    if not supervisor_ids:
+        return []
+
+    year_uuid: UUID | None = None
+    if academic_year_id and academic_year_id.lower() != "all":
+        try:
+            year_uuid = UUID(academic_year_id)
+        except ValueError as e:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY, "academic_year_id noto'g'ri"
+            ) from e
+    elif not academic_year_id and assignment_id is None:
+        # Bitta talaba so'ralganda yil filtri kerak emas (biriktirish o'zi aniq)
+        year_uuid = (
+            await db.execute(
+                select(AcademicYear.id).where(AcademicYear.is_active.is_(True)).limit(1)
+            )
+        ).scalar_one_or_none()
+
+    return await list_records(
+        db,
+        academic_year_id=year_uuid,
+        supervisor_ids=supervisor_ids,
+        semester=semester,
+        assignment_id=assignment_id,
+    )
 
 
 async def set_record_archive_status(

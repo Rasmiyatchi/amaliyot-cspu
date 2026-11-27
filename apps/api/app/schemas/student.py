@@ -22,6 +22,8 @@ class StudentRead(BaseModel):
     middle_name: str | None
     full_name: str
     email: EmailStr | None
+    # Talaba emailni kod bilan tasdiqlaganmi (admin "Talabalar" ko'rinishi, 2026-11-27)
+    is_email_verified: bool = False
     phone: str | None
     avatar_url: str | None
     is_active: bool

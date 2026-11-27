@@ -332,6 +332,8 @@ export type TaskTemplateCreatePayload = {
   month_hint?: string | null;
   display_order?: number;
   is_active?: boolean;
+  /** Umumiy deadline (YYYY-MM-DD); null — olib tashlash */
+  due_date?: string | null;
 };
 
 export type TaskTemplateUpdatePayload = Partial<Omit<TaskTemplateCreatePayload, "practice_type_id">>;

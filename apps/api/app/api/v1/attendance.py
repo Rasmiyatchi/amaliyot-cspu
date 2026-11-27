@@ -20,6 +20,7 @@ from app.schemas.attendance import (
     AttendanceApproveRequest,
     AttendanceBulkRangeSetRequest,
     AttendanceBulkRangeSetResult,
+    AttendanceDashboard,
     AttendanceDayDetail,
     AttendanceDayRead,
     AttendanceDaySetRequest,
@@ -37,6 +38,7 @@ from app.schemas.attendance import (
 )
 from app.schemas.common import Paginated
 from app.services import attendance as svc
+from app.services import attendance_dashboard as dashboard_svc
 from app.services import audit_log as audit
 
 router = APIRouter(prefix="/attendance", tags=["attendance"])
@@ -157,6 +159,36 @@ async def attendance_summary(
         page=page,
         page_size=page_size,
     )
+
+
+@router.get(
+    "/dashboard",
+    response_model=AttendanceDashboard,
+    summary="Davomat dashboardi: fakultet / yo'nalish / guruh / kurs kesimida statistika",
+)
+async def attendance_dashboard(
+    db: SessionDep,
+    user: RequireAdmin,
+    scope: dashboard_svc.DashboardScope = Query("active"),
+    academic_year_id: UUID | None = None,
+    semester: Semester | None = None,
+    practice_type_id: UUID | None = None,
+    faculty_id: UUID | None = None,
+) -> AttendanceDashboard:
+    """Foiz — bugungacha davomat (jadvaldagi bilan bir xil); kesim foizi — talaba-amaliyot
+    foizlarining oddiy o'rtachasi. Bekor qilingan va arxivlangan biriktirishlar hisobga
+    olinmaydi. Fakultet admini — faqat o'z fakulteti."""
+    if user.role == UserRole.ADMIN and user.faculty_id:
+        faculty_id = user.faculty_id
+    data = await dashboard_svc.dashboard(
+        db,
+        scope=scope,
+        academic_year_id=academic_year_id,
+        semester=semester,
+        practice_type_id=practice_type_id,
+        faculty_id=faculty_id,
+    )
+    return AttendanceDashboard.model_validate(data)
 
 
 @router.get("/days/{day_id}", response_model=AttendanceDayDetail)

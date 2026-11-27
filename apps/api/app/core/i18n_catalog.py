@@ -46,6 +46,23 @@ EXACT: dict[str, str] = {
     "Amaliyotni yakunlash uchun avval baholang (Baholash → Yakunlash)": (
         "Чтобы завершить практику, сначала выставьте оценку (Оценивание → Завершить)"
     ),
+    'Yakunlangan amaliyotni faqat super admin "Faolga qaytarish" orqali qayta ochadi': (
+        'Завершённую практику может вновь открыть только суперадмин через «Вернуть в активные»'
+    ),
+    "Bitta talabani o'zi bilan birlashtirib bo'lmaydi": "Нельзя объединить студента с самим собой",
+    "Faqat talaba profillari birlashtiriladi": "Объединять можно только профили студентов",
+    "Faqat F.I.Sh. bir xil bo'lgan talabalar birlashtiriladi": (
+        "Объединять можно только студентов с одинаковым Ф.И.О."
+    ),
+    "Ikkinchi hisob supervizor sifatida ham ishlatiladi": (
+        "Второй аккаунт также используется как руководитель практики"
+    ),
+    "Faqat yakunlangan amaliyotni faolga qaytarish mumkin": (
+        "Вернуть в активные можно только завершённую практику"
+    ),
+    "Amaliyot arxivlangan — avval Qaydnomalar bo'limida arxivdan chiqaring": (
+        "Практика в архиве — сначала разархивируйте её в разделе «Ведомости»"
+    ),
     "academic_year_id noto'g'ri": "Некорректный academic_year_id",
     "Bu amal faqat o'z fakultetingiz doirasida mumkin": (
         "Это действие доступно только в пределах вашего факультета"
@@ -522,6 +539,11 @@ PATTERNS: list[tuple[str, str]] = [
     (r"Akademik yil topilmadi: (?P<id>.+)", "Учебный год не найден: {id}"),
     # ── student.py ───────────────────────────────────────────────────────────
     (r"Talaba topilmadi: (?P<id>.+)", "Студент не найден: {id}"),
+    (
+        r"Ikkala profilda ham bir xil amaliyot bor: (?P<list>.+)\. "
+        r"Avval ulardan birini bekor qiling\.",
+        "В обоих профилях есть одинаковая практика: {list}. Сначала отмените одну из них.",
+    ),
     (
         r"Bu Talaba ID allaqachon mavjud: (?P<hemis_id>.+)",
         "Такой ID студента уже существует: {hemis_id}",

@@ -78,6 +78,40 @@ export function useAssignments(
   });
 }
 
+/** O'zaro bog'liq filtrlar: joriy boshqa filtrlar bo'yicha haqiqiy biriktirishlardagi variantlar. */
+export type FacetOption = {
+  id: UUID;
+  name: string;
+  count: number;
+  /** Guruh uchun */
+  course?: number | null;
+  /** Yo'nalish uchun */
+  code?: string | null;
+};
+
+export type AssignmentFacets = {
+  organizations: FacetOption[];
+  supervisors: FacetOption[];
+  groups: FacetOption[];
+  directions: FacetOption[];
+  practice_types: FacetOption[];
+  courses: { value: number; count: number }[];
+};
+
+export function useAssignmentFacets(
+  filters: AssignmentFilters,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: [...assignmentKeys.all, "facets", filters] as const,
+    queryFn: () =>
+      api.get(`v1/practice-assignments/facets?${filtersParams(filters)}`).json<AssignmentFacets>(),
+    placeholderData: (prev) => prev,
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
 export function useMyAssignments(filters?: { academic_year_id?: string; semester?: string }) {
   const p = new URLSearchParams();
   if (filters?.academic_year_id) p.set("academic_year_id", filters.academic_year_id);
@@ -225,6 +259,9 @@ export type AssignmentBulkChanges = {
   supervisor_id?: UUID | null;
   start_date?: ISODate;
   end_date?: ISODate;
+  /** Amaliyot obyekti — faqat bittasi yuboriladi; ikkinchisini server tozalaydi */
+  organization_id?: UUID;
+  area_id?: UUID;
 };
 
 export type AssignmentBulkUpdateRequest = {

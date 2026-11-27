@@ -201,6 +201,9 @@ async def list_tasks(assignment_id: UUID, db: SessionDep, user: CurrentUser) -> 
         await svc._check_student_owns(db, assignment_id, user.id)
     elif user.role == UserRole.SUPERVISOR:
         await svc._check_supervisor_owns(db, assignment_id, user.id)
+    else:
+        # Fakultet admini — faqat o'z fakulteti biriktirishlari (super admin — hammasi)
+        await assert_assignment_access(db, user, assignment_id)
     items = await svc.list_tasks_for_assignment(db, assignment_id)
     return [TaskRead.model_validate(i) for i in items]
 
@@ -217,6 +220,9 @@ async def assignment_progress(
         await svc._check_student_owns(db, assignment_id, user.id)
     elif user.role == UserRole.SUPERVISOR:
         await svc._check_supervisor_owns(db, assignment_id, user.id)
+    else:
+        # Fakultet admini — faqat o'z fakulteti biriktirishlari (super admin — hammasi)
+        await assert_assignment_access(db, user, assignment_id)
     return await svc.assignment_progress_summary(db, assignment_id)
 
 
@@ -318,6 +324,9 @@ async def list_journal(assignment_id: UUID, db: SessionDep, user: CurrentUser) -
         await svc._check_student_owns(db, assignment_id, user.id)
     elif user.role == UserRole.SUPERVISOR:
         await svc._check_supervisor_owns(db, assignment_id, user.id)
+    else:
+        # Fakultet admini — faqat o'z fakulteti biriktirishlari (super admin — hammasi)
+        await assert_assignment_access(db, user, assignment_id)
     items = await svc.list_journal_entries(db, assignment_id)
     return [JournalRead.model_validate(i) for i in items]
 
@@ -387,6 +396,9 @@ async def list_analyses(
         await svc._check_student_owns(db, assignment_id, user.id)
     elif user.role == UserRole.SUPERVISOR:
         await svc._check_supervisor_owns(db, assignment_id, user.id)
+    else:
+        # Fakultet admini — faqat o'z fakulteti biriktirishlari (super admin — hammasi)
+        await assert_assignment_access(db, user, assignment_id)
     items = await svc.list_lesson_analyses(db, assignment_id, quarter=quarter)
     return [LessonAnalysisRead.model_validate(i) for i in items]
 

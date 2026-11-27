@@ -7,8 +7,9 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from loguru import logger
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.models.academic import AcademicYear, Direction, Faculty, Group
 from app.models.area import Area
@@ -23,6 +24,7 @@ from app.schemas.practice_assignment import (
     BulkAssignmentError,
     BulkAssignmentResult,
 )
+from app.services.attendance import _search_clause as _student_search_clause
 
 ACTIVE_STATUSES = (AssignmentStatus.DRAFT, AssignmentStatus.ACTIVE)
 
@@ -289,6 +291,157 @@ async def _hydrate_reads(db: AsyncSession, items: list[dict[str, Any]]) -> list[
     return [_row_with_supervisor_name(r, sup_map) for r in items]
 
 
+def _filter_joins(stmt: Any) -> Any:
+    """Filtrlar uchun zarur join'lar (talaba, foydalanuvchi, guruh snapshot, yo'nalish)."""
+    return (
+        stmt.join(Student, Student.id == PracticeAssignment.student_id)
+        .join(User, User.id == Student.user_id)
+        .outerjoin(Group, Group.id == PracticeAssignment.group_id)
+        .outerjoin(Direction, Direction.id == Group.direction_id)
+    )
+
+
+def _search_clause(search: str) -> Any:
+    """Talaba qidiruvi — CSV eksport (exports.export_assignments) va davomat bilan YAGONA qoida:
+    F.I.Sh. ikkala tartibda (otasining ismi bilan), HEMIS ID, login. Apostrof va katta-kichik
+    harf farqsiz: "O'g'li" = "Oʻgʻli" = "og'li"."""
+    return _student_search_clause(search)
+
+
+def apply_list_filters(
+    stmt: Any,
+    *,
+    exclude: frozenset[str] = frozenset(),
+    student_id: UUID | None = None,
+    practice_type_id: UUID | None = None,
+    academic_year_id: UUID | None = None,
+    semester: Semester | None = None,
+    organization_id: UUID | None = None,
+    area_id: UUID | None = None,
+    supervisor_id: UUID | None = None,
+    direction_id: UUID | None = None,
+    course: int | None = None,
+    group_id: UUID | None = None,
+    status_filter: AssignmentStatus | None = None,
+    search: str | None = None,
+    faculty_id: UUID | None = None,
+) -> Any:
+    """Biriktirishlar ro'yxati va filtr variantlari (facets) uchun YAGONA filtr qoidasi.
+
+    `stmt` da `_filter_joins` dagi jadvallar bo'lishi shart. `exclude` — qo'llanmaydigan
+    filtr nomlari: facet o'z filtrini hisobga olmaydi, aks holda tanlangan qiymatni boshqasiga
+    almashtirib bo'lmasdi. `faculty_id` (fakultet admini cheklovi) hech qachon chiqarilmaydi.
+    """
+
+    def on(name: str, value: Any) -> bool:
+        return value is not None and value != "" and name not in exclude
+
+    if faculty_id:
+        stmt = stmt.where(Direction.faculty_id == faculty_id)
+    if on("student_id", student_id):
+        stmt = stmt.where(PracticeAssignment.student_id == student_id)
+    if on("practice_type_id", practice_type_id):
+        stmt = stmt.where(PracticeAssignment.practice_type_id == practice_type_id)
+    if on("academic_year_id", academic_year_id):
+        stmt = stmt.where(PracticeAssignment.academic_year_id == academic_year_id)
+    if on("semester", semester):
+        stmt = stmt.where(PracticeAssignment.semester == semester)
+    if on("organization_id", organization_id):
+        stmt = stmt.where(PracticeAssignment.organization_id == organization_id)
+    if on("area_id", area_id):
+        stmt = stmt.where(PracticeAssignment.area_id == area_id)
+    if on("supervisor_id", supervisor_id):
+        stmt = stmt.where(PracticeAssignment.supervisor_id == supervisor_id)
+    if on("group_id", group_id):
+        stmt = stmt.where(PracticeAssignment.group_id == group_id)
+    if on("direction_id", direction_id):
+        stmt = stmt.where(Group.direction_id == direction_id)
+    if on("course", course):
+        stmt = stmt.where(PracticeAssignment.course == course)
+    if on("status_filter", status_filter):
+        stmt = stmt.where(PracticeAssignment.status == status_filter)
+    if search and search.strip() and "search" not in exclude:
+        stmt = stmt.where(_search_clause(search))
+    return stmt
+
+
+#: Har bir facet ro'yxatida ko'pi bilan shuncha variant (eng ko'p biriktirishlisi birinchi)
+FACET_LIMIT = 1000
+
+
+async def list_facets(db: AsyncSession, **filters: Any) -> dict[str, Any]:
+    """Joriy filtrlar bo'yicha HAQIQIY biriktirishlarda uchraydigan variantlar va ularning soni.
+
+    Masalan supervizor tanlansa — faqat uning talabalari borgan tashkilotlar, guruhlar,
+    yo'nalishlar... Supervizorning "Rahbarlar" bo'limidagi tashkilot bog'lanishi
+    (supervisor_organizations) ishlatilmaydi — faqat biriktirishlarning o'zi.
+    Har bir facet o'z filtrisiz hisoblanadi.
+    """
+    sup_user = aliased(User)
+    count_col = func.count(PracticeAssignment.id).label("count")
+
+    def facet_stmt(
+        columns: list[Any], exclude: str, joins: tuple[tuple[Any, Any], ...] = ()
+    ) -> Any:
+        """Ichki join'lar bo'sh (NULL) qiymatlarni chiqarib tashlaydi (masalan supervizorsiz)."""
+        stmt = _filter_joins(select(*columns, count_col).select_from(PracticeAssignment))
+        for target, onclause in joins:
+            stmt = stmt.join(target, onclause)
+        stmt = apply_list_filters(stmt, exclude=frozenset({exclude}), **filters)
+        return (
+            stmt.where(columns[0].isnot(None))
+            .group_by(*columns)
+            .order_by(count_col.desc(), *columns[1:2])
+            .limit(FACET_LIMIT)
+        )
+
+    async def run(stmt: Any) -> list[dict[str, Any]]:
+        return [dict(r) for r in (await db.execute(stmt)).mappings().all()]
+
+    sup_name = func.trim(
+        func.concat(
+            func.coalesce(sup_user.last_name, ""), " ", func.coalesce(sup_user.first_name, "")
+        )
+    )
+    statements = facet_statements(sup_user, sup_name, facet_stmt)
+    out: dict[str, Any] = {key: await run(stmt) for key, stmt in statements.items()}
+    out["courses"] = [{"value": r["id"], "count": r["count"]} for r in out["courses"]]
+    return out
+
+
+def facet_statements(sup_user: Any, sup_name: Any, facet_stmt: Any) -> dict[str, Any]:
+    """Facet so'rovlari (alohida — testda SQL'ni DB'siz tekshirish uchun)."""
+    return {
+        "organizations": facet_stmt(
+            [Organization.id.label("id"), Organization.name.label("name")],
+            "organization_id",
+            ((Organization, Organization.id == PracticeAssignment.organization_id),),
+        ),
+        "supervisors": facet_stmt(
+            [Supervisor.id.label("id"), sup_name.label("name")],
+            "supervisor_id",
+            (
+                (Supervisor, Supervisor.id == PracticeAssignment.supervisor_id),
+                (sup_user, sup_user.id == Supervisor.user_id),
+            ),
+        ),
+        "groups": facet_stmt(
+            [Group.id.label("id"), Group.name.label("name"), Group.course.label("course")],
+            "group_id",
+        ),
+        "directions": facet_stmt(
+            [Direction.id.label("id"), Direction.name.label("name"), Direction.code.label("code")],
+            "direction_id",
+        ),
+        "practice_types": facet_stmt(
+            [PracticeType.id.label("id"), PracticeType.name.label("name")],
+            "practice_type_id",
+            ((PracticeType, PracticeType.id == PracticeAssignment.practice_type_id),),
+        ),
+        "courses": facet_stmt([PracticeAssignment.course.label("id")], "course"),
+    }
+
+
 async def list_assignments(
     db: AsyncSession,
     offset: int,
@@ -309,52 +462,25 @@ async def list_assignments(
     faculty_id: UUID | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     base = _base_read_select()
-    count_stmt = (
-        select(func.count(PracticeAssignment.id))
-        .join(Student, Student.id == PracticeAssignment.student_id)
-        .join(User, User.id == Student.user_id)
-        .outerjoin(Group, Group.id == PracticeAssignment.group_id)
-        .outerjoin(Direction, Direction.id == Group.direction_id)
-    )
-
-    def apply(stmt: Any) -> Any:
-        if faculty_id:
-            stmt = stmt.where(Direction.faculty_id == faculty_id)
-        if student_id:
-            stmt = stmt.where(PracticeAssignment.student_id == student_id)
-        if practice_type_id:
-            stmt = stmt.where(PracticeAssignment.practice_type_id == practice_type_id)
-        if academic_year_id:
-            stmt = stmt.where(PracticeAssignment.academic_year_id == academic_year_id)
-        if semester:
-            stmt = stmt.where(PracticeAssignment.semester == semester)
-        if organization_id:
-            stmt = stmt.where(PracticeAssignment.organization_id == organization_id)
-        if area_id:
-            stmt = stmt.where(PracticeAssignment.area_id == area_id)
-        if supervisor_id:
-            stmt = stmt.where(PracticeAssignment.supervisor_id == supervisor_id)
-        if group_id:
-            stmt = stmt.where(PracticeAssignment.group_id == group_id)
-        if direction_id:
-            stmt = stmt.where(Group.direction_id == direction_id)
-        if course is not None:
-            stmt = stmt.where(PracticeAssignment.course == course)
-        if status_filter:
-            stmt = stmt.where(PracticeAssignment.status == status_filter)
-        if search:
-            like = f"%{search.lower()}%"
-            stmt = stmt.where(
-                or_(
-                    func.lower(User.first_name).like(like),
-                    func.lower(User.last_name).like(like),
-                    Student.hemis_id.like(f"%{search}%"),
-                )
-            )
-        return stmt
-
-    base = apply(base)
-    count_stmt = apply(count_stmt)
+    count_stmt = select(func.count(PracticeAssignment.id)).select_from(PracticeAssignment)
+    count_stmt = _filter_joins(count_stmt)
+    filters: dict[str, Any] = {
+        "student_id": student_id,
+        "practice_type_id": practice_type_id,
+        "academic_year_id": academic_year_id,
+        "semester": semester,
+        "organization_id": organization_id,
+        "area_id": area_id,
+        "supervisor_id": supervisor_id,
+        "direction_id": direction_id,
+        "course": course,
+        "group_id": group_id,
+        "status_filter": status_filter,
+        "search": search,
+        "faculty_id": faculty_id,
+    }
+    base = apply_list_filters(base, **filters)
+    count_stmt = apply_list_filters(count_stmt, **filters)
 
     total = (await db.execute(count_stmt)).scalar_one()
     rows = (
@@ -570,7 +696,10 @@ _STATUS_TRANSITIONS: dict[AssignmentStatus, set[AssignmentStatus]] = {
         AssignmentStatus.COMPLETED,
         AssignmentStatus.CANCELLED,
     },
-    AssignmentStatus.COMPLETED: {AssignmentStatus.ACTIVE},
+    # Yakunlangan → faol FAQAT super admin "Faolga qaytarish" (reopen_assignment) orqali:
+    # u baho, kredit va qo'lda qo'yilgan mezon ballarini tozalaydi. Ilgari PATCH bilan ham
+    # mumkin edi, lekin baho o'chmay qolardi (2026-11-27).
+    AssignmentStatus.COMPLETED: set(),
     AssignmentStatus.CANCELLED: {AssignmentStatus.DRAFT, AssignmentStatus.ACTIVE},
 }
 
@@ -579,6 +708,11 @@ def _check_status_transition(assignment: PracticeAssignment, payload: dict[str, 
     new_status = payload.get("status")
     if new_status is None or new_status == assignment.status:
         return
+    if assignment.status == AssignmentStatus.COMPLETED:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Yakunlangan amaliyotni faqat super admin \"Faolga qaytarish\" orqali qayta ochadi",
+        )
     if new_status not in _STATUS_TRANSITIONS.get(assignment.status, set()):
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Biriktirish holatini bunday o'zgartirib bo'lmaydi"
@@ -591,6 +725,40 @@ def _check_status_transition(assignment: PracticeAssignment, payload: dict[str, 
             status.HTTP_409_CONFLICT,
             "Amaliyotni yakunlash uchun avval baholang (Baholash → Yakunlash)",
         )
+
+
+async def reopen_assignment(db: AsyncSession, id_: UUID) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Adashib yakunlangan amaliyotni faolga qaytaradi (super admin, 2026-11-27).
+
+    Tozalanadi: yakuniy baho, kredit belgisi, rahbar qo'lda qo'ygan mezon ballari — rahbar
+    qaytadan baholab "Yakunlash"ni bosadi. TEGILMAYDI: davomat (yakunlangan paytda o'tib ketgan
+    kunlar odatdagidek avtomatik qizil bo'ladi), topshiriqlar va ularning ballari, kundalik,
+    tahlillar, fayllar, yakuniy hisobot. Qaytaradi: (oldingi holat — audit uchun, yangi o'qish).
+    """
+    assignment = await db.get(PracticeAssignment, id_)
+    if not assignment:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Biriktirish topilmadi: {id_}")
+    if assignment.status != AssignmentStatus.COMPLETED:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Faqat yakunlangan amaliyotni faolga qaytarish mumkin"
+        )
+    if assignment.is_archived:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Amaliyot arxivlangan — avval Qaydnomalar bo'limida arxivdan chiqaring",
+        )
+    before = {
+        "status": assignment.status.value,
+        "final_grade": assignment.final_grade,
+        "credit_earned": assignment.credit_earned,
+        "criteria_scores": dict(assignment.criteria_scores or {}),
+    }
+    assignment.status = AssignmentStatus.ACTIVE
+    assignment.final_grade = None
+    assignment.credit_earned = False
+    assignment.criteria_scores = {}
+    await db.commit()
+    return before, await get_assignment(db, id_)
 
 
 #: Audit uchun kuzatiladigan maydonlar (eski → yangi)

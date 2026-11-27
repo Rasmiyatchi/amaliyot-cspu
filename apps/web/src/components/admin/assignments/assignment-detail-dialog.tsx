@@ -10,6 +10,7 @@ import {
   Pencil,
   Play,
   Plus,
+  RotateCcw,
   Sparkles,
   Trash2,
   XCircle,
@@ -64,7 +65,9 @@ import {
   useRejectJournal,
   useRejectLessonAnalysis,
 } from "@/lib/api/tasks";
+import { useReopenAssignment } from "@/lib/api/grading";
 import type { PracticeAssignment, Task, TaskCategory } from "@/lib/api/types";
+import { useAuthStore } from "@/stores/auth";
 
 type DetailTab = "tasks" | "journal" | "analyses" | "grade";
 
@@ -117,6 +120,10 @@ function AssignmentDetailBody({
   const ensureTasks = useEnsureTasks();
   const deleteTask = useDeleteTask();
   const updateAssignment = useUpdateAssignment();
+  // Adashib yakunlangan amaliyotni faolga qaytarish — faqat super admin (2026-11-27)
+  const isSuperAdmin = useAuthStore((s) => s.user?.role === "super_admin");
+  const reopenAssignment = useReopenAssignment(assignmentId);
+  const [reopenOpen, setReopenOpen] = useState(false);
   const approveJournal = useApproveJournal();
   const rejectJournal = useRejectJournal();
   const approveAnalysis = useApproveLessonAnalysis();
@@ -223,6 +230,16 @@ function AssignmentDetailBody({
     }
   };
 
+  const handleReopen = async (reason: string) => {
+    try {
+      await reopenAssignment.mutateAsync(reason);
+      toast.success(t("assignmentsAssignmentDetailDialog.reopenToast"));
+      setReopenOpen(false);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+
   // Sabab argument sifatida keladi — state orqali o'tkazilsa, setState asinxronligi
   // tufayli eski (bo'sh) qiymat yuborilardi.
   const handleCancel = async (reason: string) => {
@@ -310,6 +327,17 @@ function AssignmentDetailBody({
               >
                 <XCircle className="h-3.5 w-3.5" />
                 {t("assignmentsAssignmentDetailDialog.cancelAction")}
+              </Button>
+            )}
+            {assignment.status === "completed" && isSuperAdmin && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setReopenOpen(true)}
+                disabled={reopenAssignment.isPending}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {t("assignmentsAssignmentDetailDialog.reopenAction")}
               </Button>
             )}
             {assignment.status === "cancelled" && assignment.cancelled_reason && (
@@ -739,6 +767,20 @@ function AssignmentDetailBody({
         onConfirm={handleCancel}
         onClose={() => setCancelOpen(false)}
       />
+      <PromptDialog
+        open={reopenOpen}
+        title={t("assignmentsAssignmentDetailDialog.reopenTitle")}
+        description={t("assignmentsAssignmentDetailDialog.reopenDesc", {
+          grade: assignment.final_grade ?? "—",
+        })}
+        label={t("assignmentsAssignmentDetailDialog.reasonShort")}
+        placeholder={t("assignmentsAssignmentDetailDialog.reopenPlaceholder")}
+        confirmText={t("assignmentsAssignmentDetailDialog.reopenAction")}
+        maxLength={500}
+        isPending={reopenAssignment.isPending}
+        onConfirm={handleReopen}
+        onClose={() => setReopenOpen(false)}
+      />
       <BulkEditDialog
         open={editOpen}
         scope={{
@@ -748,6 +790,8 @@ function AssignmentDetailBody({
         initial={{
           required_weekdays: assignment.required_weekdays,
           supervisor_id: assignment.supervisor_id,
+          organization_id: assignment.organization_id,
+          area_id: assignment.area_id,
           start_date: assignment.start_date,
           end_date: assignment.end_date,
         }}

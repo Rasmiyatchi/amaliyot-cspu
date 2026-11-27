@@ -78,3 +78,6 @@ packages/types/generated/
 # ─── DB dumps ─────────────────────────────────────────────
 *.sql.gz
 *.dump
+
+# ─── Recovery (lokal DB tiklash) ──────────────────────────
+recovery/

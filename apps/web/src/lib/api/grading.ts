@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { assignmentKeys } from "@/lib/api/assignments";
 import { recordKeys } from "@/lib/api/records";
-import type { UUID } from "@/lib/api/types";
+import type { PracticeAssignment, UUID } from "@/lib/api/types";
 
 export type CriterionScore = {
   key: string;
@@ -70,6 +70,26 @@ export function useFinalizeGrade(assignmentId: UUID) {
       qc.setQueryData(gradingKeys.breakdown(assignmentId), data);
       // Yakunlash status va final_grade'ni o'zgartiradi — ro'yxatlar va qaydnomalar eskiradi
       void qc.invalidateQueries({ queryKey: assignmentKeys.all });
+      void qc.invalidateQueries({ queryKey: recordKeys.all });
+    },
+  });
+}
+
+/**
+ * Super admin: adashib yakunlangan amaliyotni faolga qaytarish (2026-11-27). Baho, kredit va
+ * qo'lda qo'yilgan mezon ballari tozalanadi; davomat va topshiriqlarga tegilmaydi.
+ */
+export function useReopenAssignment(assignmentId: UUID) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (reason: string) =>
+      api
+        .post(`v1/practice-assignments/${assignmentId}/reopen`, { json: { reason } })
+        .json<PracticeAssignment>(),
+    onSuccess: (updated) => {
+      qc.setQueryData(assignmentKeys.detail(updated.id), updated);
+      void qc.invalidateQueries({ queryKey: assignmentKeys.all });
+      void qc.invalidateQueries({ queryKey: gradingKeys.breakdown(assignmentId) });
       void qc.invalidateQueries({ queryKey: recordKeys.all });
     },
   });

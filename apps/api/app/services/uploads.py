@@ -54,7 +54,10 @@ def _generate_filename(original: str) -> str:
 
 
 async def _validate_file(
-    db: AsyncSession, file: UploadFile, content: bytes
+    db: AsyncSession,
+    file: UploadFile,
+    content: bytes,
+    allowed_extensions: set[str] | None = None,
 ) -> tuple[int, str]:
     settings: SystemSettings = await settings_svc.ensure_settings(db)
     max_bytes = (settings.max_file_size_mb or 10) * 1024 * 1024
@@ -66,7 +69,11 @@ async def _validate_file(
         )
 
     ext = _safe_extension(file.filename or "")
-    allowed = {e.lower() for e in (settings.allowed_file_types or [])}
+    if allowed_extensions is not None:
+        allowed = {e.lower() for e in allowed_extensions}
+    else:
+        allowed = {e.lower() for e in (settings.allowed_file_types or [])}
+
     if allowed and ext not in allowed:
         raise HTTPException(
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
@@ -77,11 +84,16 @@ async def _validate_file(
 
 
 async def save_file(
-    db: AsyncSession, file: UploadFile, user: User
+    db: AsyncSession,
+    file: UploadFile,
+    user: User,
+    allowed_extensions: set[str] | None = None,
 ) -> dict[str, Any]:
     """Faylni diskka saqlaydi va metadata qaytaradi."""
     content = await file.read()
-    size, _ext = await _validate_file(db, file, content)
+    size, _ext = await _validate_file(
+        db, file, content, allowed_extensions=allowed_extensions
+    )
 
     now = datetime.now(UTC)
     # Egasi yo'lda: boshqa foydalanuvchi bu faylni o'z yozuviga "biriktira" olmaydi
@@ -93,7 +105,7 @@ async def save_file(
     abs_path = abs_dir / filename
     abs_path.write_bytes(content)
 
-    rel_path = str(rel_dir / filename)
+    rel_path = (rel_dir / filename).as_posix()
 
     return {
         "id": secrets.token_urlsafe(12),
@@ -112,8 +124,8 @@ def absolute_path(rel_path: str) -> Path:
     Path traversal'dan himoya qilamiz — natija STORAGE_ROOT.parent ichida bo'lishi shart.
     """
     base = STORAGE_ROOT.parent.resolve()
-    clean_rel = rel_path.lstrip("/\\")
-    if clean_rel.startswith("storage/") or clean_rel.startswith("storage\\"):
+    clean_rel = rel_path.replace("\\", "/").lstrip("/")
+    if clean_rel.startswith("storage/"):
         clean_rel = clean_rel[8:]
 
     candidate = (base / clean_rel).resolve()

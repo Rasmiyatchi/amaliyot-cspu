@@ -5,7 +5,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Request, status
 
-from app.api.deps import CurrentUser, RequirePractice, RequirePracticeOrContracts
+from app.api.deps import (
+    CurrentUser,
+    RequirePractice,
+    RequirePracticeOrContracts,
+    RequireSuperAdmin,
+)
 from app.db.session import SessionDep
 from app.models.enums import AssignmentStatus, Semester, UserRole
 from app.schemas.assignment_bulk import (
@@ -16,6 +21,8 @@ from app.schemas.assignment_bulk import (
 )
 from app.schemas.common import Paginated
 from app.schemas.practice_assignment import (
+    AssignmentFacets,
+    AssignmentReopenRequest,
     BulkAssignmentResult,
     PracticeAssignmentBulkCreate,
     PracticeAssignmentCreate,
@@ -82,6 +89,52 @@ async def list_assignments(
         page=page,
         page_size=page_size,
     )
+
+
+@router.get(
+    "/facets",
+    response_model=AssignmentFacets,
+    summary="O'zaro bog'liq filtrlar: joriy filtrlar bo'yicha mavjud variantlar va soni",
+)
+async def assignment_facets(
+    db: SessionDep,
+    user: RequirePracticeOrContracts,
+    student_id: UUID | None = None,
+    practice_type_id: UUID | None = None,
+    academic_year_id: UUID | None = None,
+    semester: Semester | None = None,
+    organization_id: UUID | None = None,
+    area_id: UUID | None = None,
+    supervisor_id: UUID | None = None,
+    direction_id: UUID | None = None,
+    course: int | None = Query(None, ge=1, le=5),
+    group_id: UUID | None = None,
+    status_filter: AssignmentStatus | None = Query(None, alias="status"),
+    search: str | None = Query(None, min_length=1, max_length=100),
+    faculty_id: UUID | None = None,
+) -> AssignmentFacets:
+    """Ro'yxat (`GET /practice-assignments`) bilan bir xil filtrlar va ruxsatlar. Har bir
+    variantlar ro'yxati o'z filtrisiz hisoblanadi. Faqat biriktirishlarning o'zi ishlatiladi —
+    supervizorning "Rahbarlar" bo'limidagi tashkilot bog'lanishi hisobga olinmaydi."""
+    if user.role == UserRole.ADMIN and user.faculty_id:
+        faculty_id = user.faculty_id
+    data = await svc.list_facets(
+        db,
+        student_id=student_id,
+        practice_type_id=practice_type_id,
+        academic_year_id=academic_year_id,
+        semester=semester,
+        organization_id=organization_id,
+        area_id=area_id,
+        supervisor_id=supervisor_id,
+        direction_id=direction_id,
+        course=course,
+        group_id=group_id,
+        status_filter=status_filter,
+        search=search,
+        faculty_id=faculty_id,
+    )
+    return AssignmentFacets.model_validate(data)
 
 
 @router.get(
@@ -253,6 +306,38 @@ async def update_assignment(
             request=request,
         )
         await db.commit()
+    return PracticeAssignmentRead.model_validate(updated)
+
+
+@router.post(
+    "/{id_}/reopen",
+    response_model=PracticeAssignmentRead,
+    summary="Super admin: adashib yakunlangan amaliyotni faolga qaytarish",
+)
+async def reopen_assignment(
+    id_: UUID,
+    data: AssignmentReopenRequest,
+    request: Request,
+    db: SessionDep,
+    user: RequireSuperAdmin,
+) -> PracticeAssignmentRead:
+    """Baho, kredit va qo'lda qo'yilgan mezon ballari tozalanadi; davomat, topshiriqlar va
+    fayllarga tegilmaydi (o'tib ketgan kunlar odatdagidek qizil). Audit'da oldingi baho qoladi."""
+    before, updated = await svc.reopen_assignment(db, id_)
+    await audit.log(
+        db,
+        actor=user,
+        action="reopen",
+        entity_type="practice_assignment",
+        entity_id=id_,
+        summary=(
+            f"Amaliyot faolga qaytarildi: {_label(updated)} "
+            f"(oldingi baho: {before['final_grade']}). Sabab: {data.reason}"
+        ),
+        metadata={"before": before, "reason": data.reason},
+        request=request,
+    )
+    await db.commit()
     return PracticeAssignmentRead.model_validate(updated)
 
 

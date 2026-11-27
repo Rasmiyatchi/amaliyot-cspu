@@ -52,6 +52,7 @@ def _student_base_select() -> Any:
             User.last_name,
             User.middle_name,
             User.email,
+            User.is_email_verified,
             User.phone,
             User.avatar_url,
             User.is_active,

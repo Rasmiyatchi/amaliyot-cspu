@@ -138,6 +138,8 @@ export type Student = {
   middle_name: string | null;
   full_name: string;
   email: string | null;
+  /** Talaba emailini kod bilan tasdiqlaganmi (eski backend javobida bo'lmasligi mumkin) */
+  is_email_verified?: boolean;
   phone: string | null;
   avatar_url: string | null;
   is_active: boolean;
@@ -426,6 +428,10 @@ export type SystemSettings = {
   /** Birinchi kirishda parolni majburiy almashtirish (rol bo'yicha); adminlar uchun doim */
   force_password_change_students: boolean;
   force_password_change_supervisors: boolean;
+  /** Davomat nazorati (2026-11-26): chegaradan past talabalar Super Admin'ga ogohlantirish */
+  attendance_control_enabled?: boolean;
+  /** Past davomat chegarasi (%), standart 60 */
+  attendance_threshold?: number;
   extra: Record<string, unknown>;
   created_at: ISODateTime;
   updated_at: ISODateTime;
@@ -449,6 +455,8 @@ export type SystemSettingsUpdate = Partial<{
   min_practice_minutes: number;
   force_password_change_students: boolean;
   force_password_change_supervisors: boolean;
+  attendance_control_enabled: boolean;
+  attendance_threshold: number;
 }>;
 
 // ─── Admins (admin + super_admin users) ──────────────────
@@ -603,6 +611,8 @@ export type TaskTemplate = {
   month_hint: string | null;
   display_order: number;
   is_active: boolean;
+  /** Umumiy deadline (YYYY-MM-DD): talabaga alohida qo'yilmagan bo'lsa amal qiladi */
+  due_date?: string | null;
   created_at: ISODateTime;
   updated_at: ISODateTime;
 };
@@ -633,7 +643,9 @@ export type Task = {
   status: TaskStatus;
   submission_md: string | null;
   attachments: TaskAttachment[];
+  /** Amaldagi deadline: individual bo'lsa — u, aks holda topshiriqning umumiy deadline'i */
   due_date: string | null;
+  due_date_source?: "individual" | "common" | null;
   is_overdue: boolean;
   notes: string | null;
   submitted_at: ISODateTime | null;

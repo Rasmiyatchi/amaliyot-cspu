@@ -264,3 +264,34 @@ class AttendanceSummaryRow(BaseModel):
     last_check_in_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class AttendanceDashboardBucket(BaseModel):
+    """Davomat dashboardi kesimi (fakultet / yo'nalish / guruh / kurs yoki umumiy).
+
+    `percent` — biriktirishlar (talaba-amaliyot) bugungacha davomat foizlarining oddiy
+    o'rtachasi; hali boshlanmaganlar (`not_started`) o'rtachaga kirmaydi."""
+
+    id: UUID | None = None
+    name: str | None = None
+    code: str | None = None
+    course: int | None = None
+    faculty_name: str | None = None
+    direction_name: str | None = None
+    assignments: int
+    students: int
+    measured: int
+    not_started: int
+    percent: int | None = None
+    below_threshold: int
+    green_days: int
+    expected_days: int
+
+
+class AttendanceDashboard(BaseModel):
+    threshold: int
+    overall: AttendanceDashboardBucket
+    faculties: list[AttendanceDashboardBucket]
+    directions: list[AttendanceDashboardBucket]
+    groups: list[AttendanceDashboardBucket]
+    courses: list[AttendanceDashboardBucket]

@@ -55,6 +55,15 @@ services:
       # Bitta IP'dan 15 daqiqada xato loginlar chegarasi — universitet Wi-Fi'da yuzlab talaba
       # bitta tashqi IP ortida bo'ladi, shuning uchun yuqori (har bir login uchun alohida 10 ta).
       LOGIN_MAX_FAILS_PER_IP: ${LOGIN_MAX_FAILS_PER_IP:-300}
+      # Email (tasdiqlash kodi, parolni tiklash). Qiymatlar .env.prod dan; bo'sh bo'lsa email
+      # yuborilmaydi (ilova ishlayveradi, faqat kod/vaqtinchalik parol jo'natilmaydi).
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-CHDPU Amaliyot Platformasi}
+      SMTP_TLS: ${SMTP_TLS:-true}
     volumes:
       - apistorage:/app/storage
     depends_on:

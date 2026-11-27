@@ -9,6 +9,7 @@ import { StudentSearchSelect } from "@/components/admin/assignments/student-sear
 import { ListPagination } from "@/components/admin/students/list-pagination";
 import { formatTashkentDateTime } from "@/components/attendance/attendance-date-utils";
 import { describeRequestError } from "@/components/attendance/request-error";
+import { LinkifiedText } from "@/components/linkified-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -286,6 +287,7 @@ function ComposeCard() {
           {touched && bodyInvalid && (
             <p className="text-xs text-destructive">{t("broadcasts.bodyRequired")}</p>
           )}
+          <p className="text-xs text-muted-foreground">{t("broadcasts.linksHint")}</p>
         </div>
 
         <div className="flex justify-end">
@@ -320,7 +322,7 @@ function ComposeCard() {
               </div>
               <div className="font-semibold">{confirm.payload.subject}</div>
               <p className="line-clamp-6 whitespace-pre-wrap text-muted-foreground">
-                {confirm.payload.body}
+                <LinkifiedText text={confirm.payload.body} />
               </p>
             </div>
           )}
@@ -366,7 +368,9 @@ function BroadcastDetail({ id, onClose }: { id: string; onClose: () => void }) {
                 {t("broadcasts.recipients", { n: data.recipients_count })}
               </Badge>
             </div>
-            <p className="whitespace-pre-wrap break-words leading-relaxed">{data.body}</p>
+            <p className="whitespace-pre-wrap break-words leading-relaxed">
+              <LinkifiedText text={data.body} />
+            </p>
           </div>
         )}
       </DialogContent>

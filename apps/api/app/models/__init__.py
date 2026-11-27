@@ -10,6 +10,7 @@ from app.models.broadcast import Broadcast
 from app.models.contract import Contract
 from app.models.contract_template import ContractTemplateDoc
 from app.models.document import Document
+from app.models.email_verification import EmailVerificationCode
 from app.models.enums import (
     ApplicationStatus,
     AssignmentStatus,
@@ -76,6 +77,7 @@ __all__ = [
     "Document",
     "DocumentKind",
     "EducationForm",
+    "EmailVerificationCode",
     "Faculty",
     "FinalReport",
     "FinalReportStatus",

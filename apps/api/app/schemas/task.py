@@ -31,6 +31,8 @@ class TaskTemplateRead(BaseModel):
     month_hint: str | None
     display_order: int
     is_active: bool
+    # Umumiy deadline (individual deadline bo'lmasa, sana tushgan o'quv yilida amal qiladi)
+    due_date: date | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -50,6 +52,7 @@ class TaskTemplateCreate(BaseModel):
     month_hint: str | None = Field(None, max_length=50)
     display_order: int = Field(0, ge=0)
     is_active: bool = True
+    due_date: date | None = None
 
 
 class TaskTemplateUpdate(BaseModel):
@@ -64,6 +67,7 @@ class TaskTemplateUpdate(BaseModel):
     month_hint: str | None = Field(None, max_length=50)
     display_order: int | None = Field(None, ge=0)
     is_active: bool | None = None
+    due_date: date | None = None
 
 
 # ─── Task (instance) ────────────────────────────────────
@@ -102,7 +106,10 @@ class TaskRead(BaseModel):
     status: TaskStatus
     submission_md: str | None
     attachments: list[dict[str, Any]] = []
+    # Amaldagi deadline: individual (talabaga qo'yilgan) bo'lsa — u, aks holda umumiy
     due_date: date | None = None
+    #: "individual" | "common" | None — deadline qayerdan kelgani
+    due_date_source: str | None = None
     is_overdue: bool = False
     notes: str | None = None
     submitted_at: datetime | None

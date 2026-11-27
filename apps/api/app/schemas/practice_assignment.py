@@ -69,6 +69,12 @@ class PracticeAssignmentUpdate(BaseModel):
     notes: str | None = None
 
 
+class AssignmentReopenRequest(BaseModel):
+    """Super admin: adashib yakunlangan amaliyotni faolga qaytarish sababi (audit uchun)."""
+
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
 class PracticeAssignmentRead(BaseModel):
     id: UUID
 
@@ -124,6 +130,33 @@ class PracticeAssignmentRead(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class FacetOption(BaseModel):
+    """Filtr varianti: joriy boshqa filtrlar bo'yicha nechta biriktirishda uchraydi."""
+
+    id: UUID
+    name: str
+    count: int
+    #: Guruh uchun kurs, yo'nalish uchun kod (boshqalarda yo'q)
+    course: int | None = None
+    code: str | None = None
+
+
+class CourseFacet(BaseModel):
+    value: int
+    count: int
+
+
+class AssignmentFacets(BaseModel):
+    """O'zaro bog'liq filtrlar — faqat haqiqiy biriktirishlar asosida (2026-11-26)."""
+
+    organizations: list[FacetOption]
+    supervisors: list[FacetOption]
+    groups: list[FacetOption]
+    directions: list[FacetOption]
+    practice_types: list[FacetOption]
+    courses: list[CourseFacet]
 
 
 class BulkAssignmentError(BaseModel):

@@ -1,5 +1,6 @@
 """Supervisors endpoints — User + profile birgalikda."""
 
+import asyncio
 from datetime import datetime
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from fastapi import (
 from loguru import logger
 
 from app.api.deps import RequireAdmin, RequireSupervisor, RequireSupervisors
+from app.core.config import settings
 from app.db.session import SessionDep
 from app.models.enums import Semester, UserRole
 from app.schemas.common import CredentialsUpdate, Paginated
@@ -29,6 +31,8 @@ from app.schemas.supervisor import (
 )
 from app.schemas.supervisor_import import SupervisorImportResponse
 from app.services import audit_log as audit
+from app.services import pdf as pdf_svc
+from app.services import records as records_svc
 from app.services import supervisor as svc
 from app.services import supervisor_import as import_svc
 from app.services import supervisor_report as report_svc
@@ -149,6 +153,46 @@ async def my_report_pdf(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get(
+    "/me/qaydnoma.pdf",
+    summary="Amaliyot rahbari: baholash qaydnomasi PDF (barcha o'z talabalari yoki bittasi)",
+)
+async def my_qaydnoma_pdf(
+    db: SessionDep,
+    user: RequireSupervisor,
+    academic_year_id: str | None = Query(None, description="UUID yoki 'all'"),
+    semester: Semester | None = None,
+    assignment_id: UUID | None = Query(None, description="Faqat shu talaba (biriktirish)"),
+) -> Response:
+    """Admin "Baholash qaydnomasi" bilan bir xil shablon: talabalar va baholari (baholanmagan
+    — "—"), pastda bo'lim boshlig'i va amaliyot rahbari imzo joylari."""
+    rows = await records_svc.supervisor_qaydnoma_rows(
+        db,
+        user,
+        academic_year_id=academic_year_id,
+        semester=semester,
+        assignment_id=assignment_id,
+    )
+    if assignment_id and not rows:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Biriktirish topilmadi")
+    pdf_bytes = await asyncio.to_thread(
+        pdf_svc.render_records_pdf,
+        {
+            "rows": rows,
+            "app_name": settings.APP_NAME,
+            "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "head_of_practice_name": settings.PRACTICE_DEPT_HEAD_NAME,
+            "supervisor_name": f"{user.last_name} {user.first_name}".strip(),
+        },
+    )
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="qaydnoma_{ts}.pdf"'},
     )
 
 

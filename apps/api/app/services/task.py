@@ -14,13 +14,13 @@ from uuid import UUID
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # ─── Access helpers ─────────────────────────────────────
 from app.core.clock import today_uzb
-from app.models.academic import Group
+from app.models.academic import AcademicYear, Group
 from app.models.enums import (
     AssignmentStatus,
     JournalStatus,
@@ -185,6 +185,7 @@ def _template_to_dict(t: TaskTemplate) -> dict[str, Any]:
         "month_hint": t.month_hint,
         "display_order": t.display_order,
         "is_active": t.is_active,
+        "due_date": t.due_date,
         "created_at": t.created_at,
         "updated_at": t.updated_at,
     }
@@ -421,6 +422,40 @@ async def list_available_templates_for_assignment(
     return [_template_to_dict(t) for t in rows if t.id not in existing_template_ids]
 
 
+def _common_due_expr() -> Any:
+    """Shablonning umumiy deadline'i — FAQAT sana biriktirishning o'quv yili ichida bo'lsa
+    (shablon har yili qayta ishlatiladi: o'tgan yilgi sana yangi yil amaliyotlarini "muddati
+    o'tgan" qilmasin) va biriktirish bekor/arxivlanmagan bo'lsa. So'rovda PracticeAssignment
+    va AcademicYear join qilingan bo'lishi shart."""
+    return case(
+        (
+            and_(
+                TaskTemplate.due_date.is_not(None),
+                TaskTemplate.due_date >= AcademicYear.start_date,
+                TaskTemplate.due_date <= AcademicYear.end_date,
+                PracticeAssignment.status != AssignmentStatus.CANCELLED,
+                PracticeAssignment.is_archived.is_(False),
+            ),
+            TaskTemplate.due_date,
+        ),
+        else_=None,
+    )
+
+
+def _effective_due_expr() -> Any:
+    """Amaldagi deadline: talabaga alohida qo'yilgan (Task.due_date) doim ustun, bo'lmasa —
+    umumiy. Individual deadline'ga hech qachon yozilmaydi — faqat o'qishda birlashtiriladi."""
+    return func.coalesce(Task.due_date, _common_due_expr())
+
+
+def _due_source_expr() -> Any:
+    return case(
+        (Task.due_date.is_not(None), "individual"),
+        (_common_due_expr().is_not(None), "common"),
+        else_=None,
+    )
+
+
 def _task_row_to_dict(row: dict[str, Any]) -> dict[str, Any]:
     d = dict(row)
     if d.get("attachments") is None:
@@ -437,32 +472,38 @@ def _task_row_to_dict(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _base_task_select() -> Any:
-    return select(
-        Task.id,
-        Task.assignment_id,
-        Task.template_id,
-        TaskTemplate.title.label("template_title"),
-        TaskTemplate.type.label("template_type"),
-        TaskTemplate.category.label("template_category"),
-        TaskTemplate.course.label("template_course"),
-        TaskTemplate.semester.label("template_semester"),
-        TaskTemplate.points.label("template_points"),
-        TaskTemplate.quantity.label("template_quantity"),
-        TaskTemplate.month_hint.label("template_month_hint"),
-        TaskTemplate.description.label("template_description"),
-        Task.status,
-        Task.submission_md,
-        Task.attachments,
-        Task.due_date,
-        Task.notes,
-        Task.submitted_at,
-        Task.points_earned,
-        Task.graded_by_id,
-        Task.graded_at,
-        Task.rejection_reason,
-        Task.created_at,
-        Task.updated_at,
-    ).join(TaskTemplate, TaskTemplate.id == Task.template_id)
+    return (
+        select(
+            Task.id,
+            Task.assignment_id,
+            Task.template_id,
+            TaskTemplate.title.label("template_title"),
+            TaskTemplate.type.label("template_type"),
+            TaskTemplate.category.label("template_category"),
+            TaskTemplate.course.label("template_course"),
+            TaskTemplate.semester.label("template_semester"),
+            TaskTemplate.points.label("template_points"),
+            TaskTemplate.quantity.label("template_quantity"),
+            TaskTemplate.month_hint.label("template_month_hint"),
+            TaskTemplate.description.label("template_description"),
+            Task.status,
+            Task.submission_md,
+            Task.attachments,
+            _effective_due_expr().label("due_date"),
+            _due_source_expr().label("due_date_source"),
+            Task.notes,
+            Task.submitted_at,
+            Task.points_earned,
+            Task.graded_by_id,
+            Task.graded_at,
+            Task.rejection_reason,
+            Task.created_at,
+            Task.updated_at,
+        )
+        .join(TaskTemplate, TaskTemplate.id == Task.template_id)
+        .join(PracticeAssignment, PracticeAssignment.id == Task.assignment_id)
+        .join(AcademicYear, AcademicYear.id == PracticeAssignment.academic_year_id)
+    )
 
 
 async def list_tasks_for_assignment(db: AsyncSession, assignment_id: UUID) -> list[dict[str, Any]]:
@@ -487,11 +528,12 @@ async def list_overdue_tasks(db: AsyncSession, user: User) -> list[dict[str, Any
     admin/super_admin: barchasi; supervizor: faqat o'z biriktirishlari.
     """
     today = today_uzb()
+    due = _effective_due_expr()
     stmt = (
         select(
             Task.id.label("task_id"),
             Task.assignment_id,
-            Task.due_date,
+            due.label("due_date"),
             Task.status,
             TaskTemplate.title.label("template_title"),
             TaskTemplate.points.label("template_points"),
@@ -501,15 +543,16 @@ async def list_overdue_tasks(db: AsyncSession, user: User) -> list[dict[str, Any
         )
         .join(TaskTemplate, TaskTemplate.id == Task.template_id)
         .join(PracticeAssignment, PracticeAssignment.id == Task.assignment_id)
+        .join(AcademicYear, AcademicYear.id == PracticeAssignment.academic_year_id)
         .join(Student, Student.id == PracticeAssignment.student_id)
         .outerjoin(User, User.id == Student.user_id)
         .outerjoin(Group, Group.id == PracticeAssignment.group_id)
         .where(
-            Task.due_date.is_not(None),
-            Task.due_date < today,
+            due.is_not(None),
+            due < today,
             Task.status.in_([TaskStatus.NOT_STARTED, TaskStatus.REJECTED]),
         )
-        .order_by(Task.due_date.asc())
+        .order_by(due.asc())
     )
 
     if user.role == UserRole.SUPERVISOR:

@@ -9,6 +9,7 @@ from app.api.v1 import (
     archive,
     areas,
     attendance,
+    attendance_control,
     audit_logs,
     auth,
     contract_templates,
@@ -28,6 +29,7 @@ from app.api.v1 import (
     practice_types,
     records,
     stats,
+    student_merge,
     students,
     supervisors,
     system_settings,
@@ -40,6 +42,7 @@ api_router.include_router(health.router)
 api_router.include_router(auth.router)
 api_router.include_router(academic.router)
 api_router.include_router(students.router)
+api_router.include_router(student_merge.router)
 api_router.include_router(hemis.router)
 api_router.include_router(practice_types.router)
 api_router.include_router(organizations.router)
@@ -57,6 +60,7 @@ api_router.include_router(stats.router)
 api_router.include_router(notifications.router)
 api_router.include_router(admins.router)
 api_router.include_router(access_restrictions.router)
+api_router.include_router(attendance_control.router)
 api_router.include_router(system_settings.router)
 api_router.include_router(uploads.router)
 api_router.include_router(exports.router)

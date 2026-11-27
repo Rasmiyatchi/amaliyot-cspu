@@ -83,6 +83,9 @@ async def get_current_user(
             headers={"X-Must-Change-Password": "1"},
         )
 
+    # Talaba profili to'liq bo'lmasa (tasdiqlangan email, telefon, rasm) BLOKLANMAYDI — frontend
+    # eslatma ko'rsatadi, talaba tizimda ishlashda davom etadi (2026-11-26 qarori).
+
     # Super admin qo'ygan shaxsiy/guruh cheklovi: 423 + ekran rejimi (frontend to'liq ekran
     # ko'rsatadi). /auth/logout va /auth/refresh bu dependency'ni ishlatmaydi — chiqish mumkin.
     await raise_if_restricted(db, user)

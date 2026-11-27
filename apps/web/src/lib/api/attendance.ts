@@ -137,6 +137,66 @@ export function useAttendanceSummary(
   });
 }
 
+/** Davomat dashboardi (2026-11-26): "active" (standart) | "completed" | "active_completed" */
+export type AttendanceDashboardScope = "active" | "completed" | "active_completed";
+
+export type AttendanceDashboardFilters = {
+  scope?: AttendanceDashboardScope;
+  academic_year_id?: UUID;
+  semester?: Semester;
+  practice_type_id?: UUID;
+  faculty_id?: UUID;
+};
+
+/** Kesim: fakultet / yo'nalish / guruh / kurs yoki umumiy. `percent` — talaba-amaliyot
+ * bugungacha davomat foizlarining oddiy o'rtachasi (boshlanmaganlar kirmaydi). */
+export type AttendanceDashboardBucket = {
+  id: UUID | null;
+  name: string | null;
+  code?: string | null;
+  course?: number | null;
+  faculty_name?: string | null;
+  direction_name?: string | null;
+  assignments: number;
+  students: number;
+  measured: number;
+  not_started: number;
+  percent: number | null;
+  below_threshold: number;
+  green_days: number;
+  expected_days: number;
+};
+
+export type AttendanceDashboard = {
+  threshold: number;
+  overall: AttendanceDashboardBucket;
+  faculties: AttendanceDashboardBucket[];
+  directions: AttendanceDashboardBucket[];
+  groups: AttendanceDashboardBucket[];
+  courses: AttendanceDashboardBucket[];
+};
+
+export function useAttendanceDashboard(
+  filters: AttendanceDashboardFilters = {},
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: [...attendanceKeys.all, "dashboard", filters] as const,
+    queryFn: () => {
+      const p = new URLSearchParams();
+      if (filters.scope) p.set("scope", filters.scope);
+      if (filters.academic_year_id) p.set("academic_year_id", filters.academic_year_id);
+      if (filters.semester) p.set("semester", filters.semester);
+      if (filters.practice_type_id) p.set("practice_type_id", filters.practice_type_id);
+      if (filters.faculty_id) p.set("faculty_id", filters.faculty_id);
+      return api.get(`v1/attendance/dashboard?${p}`).json<AttendanceDashboard>();
+    },
+    placeholderData: (prev) => prev,
+    enabled: options?.enabled ?? true,
+    staleTime: 60_000,
+  });
+}
+
 export function useAttendanceDay(id: UUID | null) {
   return useQuery({
     queryKey: id ? attendanceKeys.day(id) : [],

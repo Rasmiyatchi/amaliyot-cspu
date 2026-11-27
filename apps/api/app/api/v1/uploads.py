@@ -4,7 +4,8 @@ Oqim:
 1. POST /uploads/entity/{kind}/{entity_id} — multipart fayl, RBAC tekshirilib
    diskka saqlanadi va entity'ning attachments JSONB ga qo'shiladi.
 2. DELETE /uploads/entity/{kind}/{entity_id}/{attachment_id} — biriktirmani o'chiradi.
-3. GET /uploads/file/{path:path} — auth bilan fayl beradi (download/inline).
+3. GET /uploads/file/{path:path} — auth bilan fayl beradi (download/inline). Istisno: joriy
+   avatarlar (`users.avatar_url`) login'siz — `<img src>` token yubora olmaydi.
 
 Kind: "task" | "journal" | "analysis".
 RBAC:
@@ -13,27 +14,40 @@ RBAC:
 - Admin / Super admin: hammasi
 """
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi import Path as FPath
 from fastapi.responses import FileResponse
+from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser
+from app.api.deps import CurrentUser, get_current_user
 from app.db.session import SessionDep
 from app.models.enums import UserRole
 from app.models.task import JournalEntry, LessonAnalysis, Task
+from app.models.user import User
 from app.services import uploads as svc
+from app.services.scoping import assert_assignment_access
 from app.services.task import _check_student_owns, _check_supervisor_owns
 
 router = APIRouter(prefix="/uploads", tags=["uploads"])
+
+# /file/... uchun: token bo'lmasa xato bermaydi — avatar tekshiruvidan keyin talab qilinadi
+_optional_bearer = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
 
 async def _check_entity_access(  # type: ignore[no-untyped-def]
     db, kind: str, entity_id: UUID, user
 ) -> None:
-    """Foydalanuvchi entity'ga ruxsati borligini tekshiradi."""
-    if user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
+    """Foydalanuvchi entity'ga ruxsati borligini tekshiradi.
+
+    Super admin — hammasi; fakultet admini — faqat o'z fakulteti talabalarining yozuvlari
+    (boshqa fakultet → 404, fayl diskka yozilmaydi ham); talaba/supervizor — o'ziniki.
+    """
+    if user.role == UserRole.SUPER_ADMIN:
         return
 
     if kind == "task":
@@ -48,7 +62,9 @@ async def _check_entity_access(  # type: ignore[no-untyped-def]
     if not entity:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Yozuv topilmadi")
 
-    if user.role == UserRole.STUDENT:
+    if user.role == UserRole.ADMIN:
+        await assert_assignment_access(db, user, entity.assignment_id)
+    elif user.role == UserRole.STUDENT:
         await _check_student_owns(db, entity.assignment_id, user.id)
     elif user.role == UserRole.SUPERVISOR:
         await _check_supervisor_owns(db, entity.assignment_id, user.id)
@@ -59,8 +75,10 @@ async def _check_entity_access(  # type: ignore[no-untyped-def]
 async def _check_assignment_access(  # type: ignore[no-untyped-def]
     db, assignment_id: UUID, user
 ) -> None:
-    """Assignment bo'yicha ko'rish ruxsati: admin — hammasi, talaba/supervizor — o'ziniki."""
+    """Assignment bo'yicha ko'rish ruxsati: super admin — hammasi, fakultet admini — o'z
+    fakulteti (boshqa fakultet → 404), talaba/supervizor — o'ziniki."""
     if user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
+        await assert_assignment_access(db, user, assignment_id)
         return
     if user.role == UserRole.STUDENT:
         await _check_student_owns(db, assignment_id, user.id)
@@ -139,14 +157,51 @@ async def delete_attachment(
     await svc.detach_from_entity(db, kind, entity_id, attachment_id)
 
 
+AVATAR_URL_PREFIX = "/api/v1/uploads/file/"
+
+
+async def _is_avatar_path(db: AsyncSession, path: str) -> bool:
+    """Bu yo'l biror foydalanuvchining joriy avatari (`users.avatar_url`) mi.
+
+    Avatar `<img src>` orqali ko'rsatiladi — brauzer rasm so'roviga Bearer token qo'sha
+    olmaydi, shuning uchun FAQAT avatarlar login'siz beriladi. Qolgan hamma fayl (topshiriq,
+    kundalik, tahlil, hujjat) faqat tizimga kirganlarga.
+    """
+    try:
+        rel = (
+            svc.uploads_path(path).relative_to(svc.STORAGE_ROOT.parent.resolve()).as_posix()
+        )
+    except (HTTPException, ValueError):
+        return False
+    # Eski (Windows'da yozilgan) yozuvlarda teskari chiziq bo'lishi mumkin
+    variants = [AVATAR_URL_PREFIX + rel, AVATAR_URL_PREFIX + rel.replace("/", "\\")]
+    found = (
+        await db.execute(select(User.id).where(User.avatar_url.in_(variants)).limit(1))
+    ).scalar_one_or_none()
+    return found is not None
+
+
 @router.get(
     "/file/{path:path}",
-    summary="Yuklab olingan faylni qaytarish (auth talab qilinadi)",
+    summary="Yuklab olingan faylni qaytarish (avatar — ochiq, qolgani — auth talab qilinadi)",
 )
 async def serve_file(
+    request: Request,
+    db: SessionDep,
+    token: Annotated[str | None, Depends(_optional_bearer)],
     path: str = FPath(..., description="Storage'ga nisbiy yo'l"),
-    user: CurrentUser = ...,  # noqa: B008
 ) -> FileResponse:
+    is_avatar = await _is_avatar_path(db, path)
+    if not is_avatar:
+        # Avval auth — login'siz so'rovga fayl bor-yo'qligi ham bildirilmaydi (doim 401)
+        if not token:
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                "Noto'g'ri yoki muddati o'tgan token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        await get_current_user(request, token, db)
+
     abs_path = svc.uploads_path(path)
     if not abs_path.exists() or not abs_path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Fayl topilmadi")
@@ -167,4 +222,6 @@ async def serve_file(
         filename=abs_path.name,
         media_type=media_type,
         content_disposition_type="inline",
+        # Avatar yo'li har yuklashda yangi (tasodifiy nom) — mazmuni o'zgarmaydi, brauzer keshlaydi
+        headers={"Cache-Control": "private, max-age=86400"} if is_avatar else None,
     )

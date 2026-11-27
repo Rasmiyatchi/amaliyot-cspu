@@ -6,6 +6,7 @@ import { AssignmentStatusBadge } from "@/components/admin/assignments/assignment
 import { GradePanel } from "@/components/admin/assignments/grade-panel";
 import { formatTashkentDate } from "@/components/attendance/attendance-date-utils";
 import { FinalReportStatusBadge } from "@/components/supervisor/final-report-status-badge";
+import { QaydnomaCard, QaydnomaSingleButton } from "@/components/supervisor/qaydnoma-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -132,20 +133,38 @@ export function SupervisorStudentsPage() {
   const locale = dateLocale();
   // Bekor qilingan amaliyotni baholab bo'lmaydi — faqat ko'rish
   const gradingReadOnly = grading?.status === "cancelled";
+  // Baholash oynasi ro'yxatdagi eski nusxani ushlaydi — yakunlangandan keyin yangi baho
+  // ro'yxat qayta yuklanganda keladi (finalize assignment so'rovlarini yangilaydi)
+  const gradingFresh = grading ? ((data ?? []).find((a) => a.id === grading.id) ?? grading) : null;
+
+  // Qaydnoma — sahifadagi yil/semestr bo'yicha barcha talabalar (qidiruv/status filtrisiz)
+  const qaydnomaTotal = (data ?? []).filter((a) => a.status !== "cancelled").length;
+  const qaydnomaGraded = (data ?? []).filter(
+    (a) => a.status !== "cancelled" && a.final_grade !== null && a.final_grade !== undefined,
+  ).length;
 
   return (
     <div className="container py-8">
       <div className="mx-auto max-w-5xl space-y-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-            <Users className="h-5 w-5 text-primary" aria-hidden="true" />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+              <Users className="h-5 w-5 text-primary" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-2xl font-semibold">{t("supervisorStudents.title")}</h1>
+              <p className="text-sm text-muted-foreground">{t("supervisorStudents.subtitle")}</p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h1 className="text-2xl font-semibold">{t("supervisorStudents.title")}</h1>
-            <p className="text-sm text-muted-foreground">
-              {t("supervisorStudents.subtitle")}
-            </p>
-          </div>
+          <QaydnomaCard
+            graded={qaydnomaGraded}
+            total={qaydnomaTotal}
+            filters={{
+              academic_year_id:
+                academicYearId === ACTIVE_YEAR ? undefined : (academicYearId as UUID | "all"),
+              semester: semesterFilter,
+            }}
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -366,6 +385,14 @@ export function SupervisorStudentsPage() {
             </Alert>
           )}
           {grading && <GradePanel assignmentId={grading.id} readOnly={gradingReadOnly} />}
+          {gradingFresh &&
+            !gradingReadOnly &&
+            gradingFresh.final_grade !== null &&
+            gradingFresh.final_grade !== undefined && (
+              <div className="flex justify-end">
+                <QaydnomaSingleButton assignmentId={gradingFresh.id} />
+              </div>
+            )}
         </DialogContent>
       </Dialog>
     </div>

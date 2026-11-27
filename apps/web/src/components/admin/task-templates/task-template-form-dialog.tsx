@@ -71,6 +71,8 @@ type FormState = {
   month_hint: string;
   display_order: string;
   is_active: boolean;
+  /** Umumiy deadline (YYYY-MM-DD) — bo'sh bo'lsa yo'q */
+  due_date: string;
 };
 
 const MAX_POINTS = 100;
@@ -88,6 +90,7 @@ const EMPTY: FormState = {
   month_hint: "",
   display_order: "0",
   is_active: true,
+  due_date: "",
 };
 
 export function TaskTemplateFormDialog({
@@ -119,6 +122,7 @@ export function TaskTemplateFormDialog({
         month_hint: template.month_hint ?? "",
         display_order: String(template.display_order),
         is_active: template.is_active,
+        due_date: template.due_date ?? "",
       });
     } else {
       setForm({ ...EMPTY, practice_type_id: defaultPracticeTypeId ?? "" });
@@ -156,6 +160,8 @@ export function TaskTemplateFormDialog({
       month_hint: form.month_hint.trim() || null,
       display_order: Number(form.display_order) || 0,
       is_active: form.is_active,
+      // Bo'sh — umumiy deadline yo'q (tahrirda olib tashlanadi). Individual deadline'larga tegmaydi
+      due_date: form.due_date || null,
     };
 
     try {
@@ -362,6 +368,29 @@ export function TaskTemplateFormDialog({
               value={form.display_order}
               onChange={(e) => set("display_order", e.target.value)}
             />
+          </div>
+
+          <div className="space-y-1 sm:col-span-2">
+            <Label htmlFor="tt-due-date">
+              {t("taskTemplatesTaskTemplateFormDialog.dueDateLabel")}
+            </Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="tt-due-date"
+                type="date"
+                className="w-48"
+                value={form.due_date}
+                onChange={(e) => set("due_date", e.target.value)}
+              />
+              {form.due_date && (
+                <Button type="button" variant="ghost" size="sm" onClick={() => set("due_date", "")}>
+                  {t("taskTemplatesTaskTemplateFormDialog.dueDateClear")}
+                </Button>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t("taskTemplatesTaskTemplateFormDialog.dueDateHint")}
+            </p>
           </div>
 
           <div className="flex items-center gap-2 sm:col-span-2">

@@ -12,6 +12,7 @@ import {
 import { CredentialsSection } from "@/components/admin/credentials-section";
 import { DailyHoursSection } from "@/components/admin/students/daily-hours-section";
 import { PracticeHoursSection } from "@/components/admin/students/practice-hours-section";
+import { StudentAvatar } from "@/components/admin/students/student-avatar";
 import { formatTashkentDateTime } from "@/components/attendance/attendance-date-utils";
 import { describeRequestError } from "@/components/attendance/request-error";
 import { StudentFormDialog } from "@/components/admin/students/student-form-dialog";
@@ -285,10 +286,8 @@ export function StudentDetailDialog({ student: row, onClose, onDeleted }: Props)
           <>
             <DialogHeader className="min-w-0">
               <DialogTitle className="flex flex-wrap sm:flex-nowrap items-start sm:items-center gap-3 min-w-0">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
-                  {student.last_name[0]}
-                  {student.first_name[0]}
-                </div>
+                {/* Profil rasmi — bosilsa kattalashadi; yo'q bo'lsa initsiallar */}
+                <StudentAvatar student={student} preview className="h-16 w-16 text-lg" />
                 <div className="flex-1 min-w-0">
                   <div className="truncate font-semibold text-base sm:text-lg">
                     {student.full_name}
@@ -331,7 +330,39 @@ export function StudentDetailDialog({ student: row, onClose, onDeleted }: Props)
 
               <Section title={t("studentsStudentDetailDialog.sectionContact")}>
                 <Field label={t("studentsStudentDetailDialog.phone")} value={student.phone} />
-                <Field label={t("studentsStudentDetailDialog.email")} value={student.email} />
+                <Field
+                  label={t("studentsStudentDetailDialog.email")}
+                  value={
+                    student.email ? (
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        <span className="break-all">{student.email}</span>
+                        {student.is_email_verified ? (
+                          <Badge
+                            variant="outline"
+                            className="border-emerald-500/30 bg-emerald-500/10 py-0 text-[10px] text-emerald-600"
+                          >
+                            {t("completeProfile.verified")}
+                          </Badge>
+                        ) : (
+                          <Badge
+                            variant="outline"
+                            className="border-amber-500/30 bg-amber-500/10 py-0 text-[10px] text-amber-600"
+                          >
+                            {t("completeProfile.notVerified")}
+                          </Badge>
+                        )}
+                      </span>
+                    ) : null
+                  }
+                />
+                <Field
+                  label={t("studentsStudentDetailDialog.photo")}
+                  value={
+                    student.avatar_url
+                      ? t("studentsStudentDetailDialog.photoUploaded")
+                      : t("studentsStudentDetailDialog.photoMissing")
+                  }
+                />
                 <Field label={t("studentsStudentDetailDialog.region")} value={student.region} />
                 <Field label={t("studentsStudentDetailDialog.district")} value={student.district} />
               </Section>

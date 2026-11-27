@@ -17,6 +17,8 @@ export type User = {
   is_root?: boolean;
   last_login_at: string | null;
   must_change_password?: boolean;
+  is_email_verified?: boolean;
+  is_profile_complete?: boolean;
   faculty_id?: string | null;
   permissions?: string[];
 };

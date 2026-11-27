@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
+import { AreaSearchSelect } from "@/components/admin/assignments/area-search-select";
+import { OrganizationSearchSelect } from "@/components/admin/assignments/organization-search-select";
 import { SupervisorSearchSelect } from "@/components/admin/assignments/supervisor-search-select";
 import { WeekdayPicker } from "@/components/admin/assignments/weekday-picker";
 import { fieldLabel, formatChangeValue } from "@/components/admin/audit/change-format";
@@ -55,12 +57,24 @@ export type BulkEditInitial = {
   supervisor_id?: UUID | null;
   start_date?: string;
   end_date?: string;
+  organization_id?: UUID | null;
+  area_id?: UUID | null;
 };
 
-type FieldKey = "weekdays" | "supervisor" | "start" | "end";
+type FieldKey = "weekdays" | "object" | "supervisor" | "start" | "end";
+type ObjectKind = "organization" | "area";
+
+const NO_FIELDS: Record<FieldKey, boolean> = {
+  weekdays: false,
+  object: false,
+  supervisor: false,
+  start: false,
+  end: false,
+};
 
 /**
- * Faol biriktirishlarni tahrirlash (bitta yoki ommaviy): majburiy kunlar, supervizor, sanalar.
+ * Faol biriktirishlarni tahrirlash (bitta yoki ommaviy): majburiy kunlar, amaliyot obyekti
+ * (tashkilot yoki hudud), supervizor, sanalar. Obyekt o'zgarishi shartnomaga tegmaydi.
  * Ikki bosqich: "Oldindan ko'rish" (hech narsa yozilmaydi) → "Tasdiqlash va saqlash".
  * Davomat va hisobotlar o'zgarmaydi; har bir o'zgarish audit jurnaliga eski/yangi qiymat bilan yoziladi.
  */
@@ -68,13 +82,11 @@ export function BulkEditDialog({ open, scope, onClose, onApplied, initial }: Pro
   const { t } = useTranslation();
   const mutation = useBulkUpdateAssignments();
 
-  const [enabled, setEnabled] = useState<Record<FieldKey, boolean>>({
-    weekdays: false,
-    supervisor: false,
-    start: false,
-    end: false,
-  });
+  const [enabled, setEnabled] = useState<Record<FieldKey, boolean>>(NO_FIELDS);
   const [weekdays, setWeekdays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [objectKind, setObjectKind] = useState<ObjectKind>("organization");
+  const [organizationId, setOrganizationId] = useState("");
+  const [areaId, setAreaId] = useState("");
   const [supervisorId, setSupervisorId] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -91,8 +103,11 @@ export function BulkEditDialog({ open, scope, onClose, onApplied, initial }: Pro
   useEffect(() => {
     if (!open) return;
     const init = initialRef.current;
-    setEnabled({ weekdays: false, supervisor: false, start: false, end: false });
+    setEnabled(NO_FIELDS);
     setWeekdays(init?.required_weekdays?.length ? init.required_weekdays : [1, 2, 3, 4, 5]);
+    setObjectKind(init?.area_id ? "area" : "organization");
+    setOrganizationId(init?.organization_id ?? "");
+    setAreaId(init?.area_id ?? "");
     setSupervisorId(init?.supervisor_id ?? "");
     setStartDate(init?.start_date ?? "");
     setEndDate(init?.end_date ?? "");
@@ -103,11 +118,16 @@ export function BulkEditDialog({ open, scope, onClose, onApplied, initial }: Pro
   const changes = useMemo<AssignmentBulkChanges>(() => {
     const c: AssignmentBulkChanges = {};
     if (enabled.weekdays) c.required_weekdays = weekdays;
+    // Obyekt: faqat bittasi yuboriladi — ikkinchisini server o'zi tozalaydi
+    if (enabled.object) {
+      if (objectKind === "organization" && organizationId) c.organization_id = organizationId;
+      if (objectKind === "area" && areaId) c.area_id = areaId;
+    }
     if (enabled.supervisor) c.supervisor_id = supervisorId || null;
     if (enabled.start && startDate) c.start_date = startDate;
     if (enabled.end && endDate) c.end_date = endDate;
     return c;
-  }, [enabled, weekdays, supervisorId, startDate, endDate]);
+  }, [enabled, weekdays, objectKind, organizationId, areaId, supervisorId, startDate, endDate]);
 
   // Forma o'zgarsa eski oldindan ko'rish yaroqsiz
   useEffect(() => {
@@ -116,9 +136,13 @@ export function BulkEditDialog({ open, scope, onClose, onApplied, initial }: Pro
 
   const hasChanges = Object.keys(changes).length > 0;
   const weekdaysEmpty = enabled.weekdays && weekdays.length === 0;
+  const objectEmpty = enabled.object && (objectKind === "organization" ? !organizationId : !areaId);
   const datesInvalid =
     enabled.start && enabled.end && !!startDate && !!endDate && endDate < startDate;
-  const canPreview = hasChanges && !weekdaysEmpty && !datesInvalid && !!scope;
+  const canPreview = hasChanges && !weekdaysEmpty && !objectEmpty && !datesInvalid && !!scope;
+  // Yangi tashkilot tanlansa supervizor ro'yxati shu tashkilotnikilar (+ bog'lanmaganlar) bilan
+  const supervisorOrgFilter =
+    enabled.object && objectKind === "organization" && organizationId ? organizationId : undefined;
 
   const request = (dryRun: boolean): AssignmentBulkUpdateRequest => ({
     ...(scope?.assignment_ids ? { assignment_ids: scope.assignment_ids } : {}),
@@ -183,6 +207,51 @@ export function BulkEditDialog({ open, scope, onClose, onApplied, initial }: Pro
             </FieldRow>
 
             <FieldRow
+              id="be-object"
+              checked={enabled.object}
+              onToggle={() => toggle("object")}
+              label={t("bulkEdit.fields.object")}
+              hint={t("bulkEdit.objectHint")}
+            >
+              <div
+                className="flex gap-2"
+                role="radiogroup"
+                aria-label={t("bulkEdit.fields.object")}
+              >
+                {(["organization", "area"] as const).map((kind) => (
+                  <Button
+                    key={kind}
+                    type="button"
+                    size="sm"
+                    variant={objectKind === kind ? "default" : "outline"}
+                    role="radio"
+                    aria-checked={objectKind === kind}
+                    disabled={!enabled.object}
+                    onClick={() => setObjectKind(kind)}
+                  >
+                    {t(`bulkEdit.objectKind.${kind}`)}
+                  </Button>
+                ))}
+              </div>
+              {objectKind === "organization" ? (
+                <OrganizationSearchSelect
+                  value={organizationId}
+                  onValueChange={setOrganizationId}
+                  disabled={!enabled.object}
+                />
+              ) : (
+                <AreaSearchSelect
+                  value={areaId}
+                  onValueChange={setAreaId}
+                  disabled={!enabled.object}
+                />
+              )}
+              {objectEmpty && (
+                <p className="mt-1 text-xs text-destructive">{t("bulkEdit.objectRequired")}</p>
+              )}
+            </FieldRow>
+
+            <FieldRow
               id="be-supervisor"
               checked={enabled.supervisor}
               onToggle={() => toggle("supervisor")}
@@ -192,6 +261,7 @@ export function BulkEditDialog({ open, scope, onClose, onApplied, initial }: Pro
               <SupervisorSearchSelect
                 value={supervisorId}
                 onValueChange={setSupervisorId}
+                organizationId={supervisorOrgFilter}
                 disabled={!enabled.supervisor}
                 placeholder={t("bulkEdit.supervisorPlaceholder")}
                 noneLabel={t("bulkEdit.supervisorNone")}
