@@ -28,6 +28,7 @@ from app.api.v1 import (
     practice_assignments,
     practice_types,
     records,
+    reports,
     stats,
     student_merge,
     students,
@@ -57,6 +58,7 @@ api_router.include_router(attendance.router)
 api_router.include_router(tasks.router)
 api_router.include_router(archive.router)
 api_router.include_router(stats.router)
+api_router.include_router(reports.router)
 api_router.include_router(notifications.router)
 api_router.include_router(admins.router)
 api_router.include_router(access_restrictions.router)

@@ -33,6 +33,7 @@ import { toast } from "sonner";
 import { ActivePracticesPanel } from "@/components/admin/monitoring/active-practices-panel";
 import { AttendanceDashboardPanel } from "@/components/admin/monitoring/attendance-dashboard";
 import { DuplicateStudentsCard } from "@/components/admin/monitoring/duplicate-students-card";
+import { ExcelReportCards } from "@/components/admin/monitoring/excel-report-cards";
 import { StatCard } from "@/components/admin/stat-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -893,7 +894,7 @@ export function MonitoringPage() {
                 {t("adminMonitoring.analytics.description")}
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-6">
               <div className="space-y-3 rounded-lg border border-border/70 bg-card p-4">
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -923,6 +924,7 @@ export function MonitoringPage() {
                   </Button>
                 </div>
               </div>
+              <ExcelReportCards />
             </CardContent>
           </Card>
         </TabsContent>

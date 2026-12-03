@@ -1,4 +1,35 @@
 {
+  "excelReports": {
+    "title": "Excel hisobotlar",
+    "description": "Quyidagi filtrlar barcha Excel hisobotlarga qo'llanadi. O'quv yili tanlanmasa — faol o'quv yili.",
+    "courseN": "{{n}}-kurs",
+    "download": "Yuklab olish (Excel)",
+    "preparing": "Tayyorlanmoqda...",
+    "downloaded": "{{name}} yuklab olindi",
+    "downloadError": "Excel hisobotni yuklab bo'lmadi",
+    "reports": {
+      "leaders": {
+        "title": "Rahbarlar hisoboti (Excel)",
+        "description": "Rahbarlar bo'yicha talabalar taqsimoti"
+      },
+      "general": {
+        "title": "Umumiy talabalar hisoboti (Excel)",
+        "description": "Talaba, rahbar va amaliyot muassasasi — to'liq ro'yxat"
+      },
+      "attendance": {
+        "title": "Davomat hisoboti (Excel)",
+        "description": "Har bir talabaning bugungacha davomati va foizi"
+      },
+      "objects": {
+        "title": "Obyektlar hisoboti (Excel)",
+        "description": "Muassasalar bo'yicha biriktirilgan talabalar soni"
+      },
+      "facultyStats": {
+        "title": "Fakultet statistikasi (Excel)",
+        "description": "Fakultetlar kesimida biriktirish, rahbarlar, obyektlar va davomat"
+      }
+    }
+  },
   "duplicateStudents": {
     "title": "Bir xil F.I.Sh.li talabalar",
     "description": "Familiya, ism va otasining ismi bir xil profillar (katta-kichik harf va apostroflar farqsiz). Ikki xil odamning ismi bir xil bo'lishi mumkin — birlashtirishdan oldin HEMIS ID, guruh va amaliyotlarini solishtiring.",
