@@ -91,6 +91,7 @@ async def login(
             user,
             data.device_id,
             request,
+            response,
             data.device_info.model_dump() if data.device_info else None,
         )
     except HTTPException as e:
@@ -130,6 +131,7 @@ async def login(
         access_token=access,
         expires_in=ttl,
         must_change_password=await must_change_password_now(db, user),
+        device_id=user.device_id if user.role == UserRole.STUDENT else None,
     )
 
 

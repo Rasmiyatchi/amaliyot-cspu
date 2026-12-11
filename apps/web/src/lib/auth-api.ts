@@ -1,11 +1,19 @@
 import { api, HTTPError } from "@/lib/api";
-import { collectDeviceInfo, getDeviceId, type DeviceInfo } from "@/lib/device-id";
+import {
+  collectDeviceInfo,
+  getDeviceId,
+  requestPersistentStorage,
+  setDeviceId,
+  type DeviceInfo,
+} from "@/lib/device-id";
 import { useAuthStore, type User } from "@/stores/auth";
 
 type TokenResponse = {
   access_token: string;
   token_type: string;
   expires_in: number;
+  /** Faqat talaba login'ida: serverdagi bog'langan qurilma ID'si */
+  device_id?: string | null;
 };
 
 type LoginRequest = {
@@ -23,11 +31,16 @@ export async function login(username: string, password: string): Promise<User> {
     device_info: await collectDeviceInfo(),
   };
   const tokens = await api.post("v1/auth/login", { json: body }).json<TokenResponse>();
+  // Qurilma `dvc` cookie bo'yicha tanildi, localStorage esa tozalangan bo'lishi mumkin —
+  // server ID'sini qayta yozamiz (keyingi check-in shu ID bilan ketadi)
+  if (tokens.device_id) setDeviceId(tokens.device_id);
 
   useAuthStore.getState().setToken(tokens.access_token);
 
   const user = await api.get("v1/auth/me").json<User>();
   useAuthStore.getState().setAuth(user, tokens.access_token);
+  // Talaba xotirasi (localStorage) tozalashdan saqlansin — natija keyingi login'da yuboriladi
+  if (user.role === "student") void requestPersistentStorage();
   return user;
 }
 

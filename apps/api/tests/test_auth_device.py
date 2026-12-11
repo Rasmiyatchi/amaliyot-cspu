@@ -1,6 +1,7 @@
 """Auth: User-Agent tahlili, qurilma yorlig'i, brute-force limiti, token rotation grace."""
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -220,3 +221,220 @@ class TestRefreshGrace:
         with pytest.raises(HTTPException) as exc:
             await auth_svc.refresh_tokens(db, "token", request)
         assert exc.value.status_code == 401
+
+
+# ─── Qurilma bog'lash: dvc cookie, A3, A4 (2026-12-10) ───────────────
+
+UA_MAC_SAFARI = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/17.5 Safari/605.1.15"
+)
+# Android Chrome'ning "Kompyuter versiyasi" (Desktop site) rejimi
+UA_ANDROID_DESKTOP_SITE = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/130.0.0.0 Safari/537.36"
+)
+
+
+def _phone(**over):
+    info = {
+        "platform": "Android",
+        "platform_version": "14",
+        "model": "SM-A546E",
+        "browser": "Chrome",
+        "browser_version": "130",
+        "screen": "412x915@2.6",
+        "timezone": "Asia/Tashkent",
+        "webview": False,
+    }
+    info.update(over)
+    return info
+
+
+def _iphone(**over):
+    info = _phone(
+        platform="iOS",
+        platform_version="17.5.1",
+        model="iPhone",
+        browser="Safari",
+        screen="390x844@3",
+    )
+    info.update(over)
+    return info
+
+
+class TestBindingBlockReason:
+    def test_android_phone_allowed(self):
+        assert auth_svc.binding_block_reason(_phone(gpu="Adreno (TM) 642L")) is None
+
+    def test_iphone_allowed(self):
+        assert auth_svc.binding_block_reason(_iphone(gpu="Apple GPU")) is None
+
+    def test_webview_rejected(self):
+        assert auth_svc.binding_block_reason(_phone(webview=True)) == "webview"
+
+    @pytest.mark.parametrize("platform", ["Windows", "macOS", "Linux", "ChromeOS"])
+    def test_desktop_platforms_rejected(self, platform):
+        assert auth_svc.binding_block_reason(_phone(platform=platform)) == "desktop"
+
+    @pytest.mark.parametrize(
+        "gpu",
+        [
+            "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+            "ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+            "AMD Radeon Pro 5500M OpenGL Engine",
+            "Google SwiftShader",
+            "llvmpipe (LLVM 15.0.7, 256 bits)",
+        ],
+    )
+    def test_desktop_gpu_rejected_even_if_platform_spoofed(self, gpu):
+        # DevTools telefon emulyatsiyasi platformani "Android" qiladi, GPU esa haqiqiy
+        assert auth_svc.binding_block_reason(_phone(gpu=gpu)) == "desktop"
+
+    def test_webview_has_priority(self):
+        assert auth_svc.binding_block_reason(_phone(platform="Windows", webview=True)) == "webview"
+
+    def test_build_device_info_keeps_gpu_and_persisted(self):
+        info = build_device_info(
+            {"gpu": "Mali-G68 MC4", "persisted": True}, UA_ANDROID_CHROME, None
+        )
+        assert info["gpu"] == "Mali-G68 MC4" and info["persisted"] is True
+        info = build_device_info({"persisted": "yes"}, UA_ANDROID_CHROME, None)
+        assert info["persisted"] is None and info["gpu"] is None
+
+
+class TestCheckinBlockReason:
+    def test_phone_ok(self):
+        assert auth_svc.checkin_block_reason(UA_ANDROID_CHROME, None) is None
+        assert auth_svc.checkin_block_reason(UA_IPHONE_SAFARI, None) is None
+
+    def test_desktop_rejected(self):
+        assert auth_svc.checkin_block_reason(UA_WINDOWS_EDGE, _phone()) == "desktop"
+        assert auth_svc.checkin_block_reason(UA_ANDROID_DESKTOP_SITE, _phone()) == "desktop"
+
+    def test_webview_rejected(self):
+        assert auth_svc.checkin_block_reason(UA_TELEGRAM_WEBVIEW, _phone()) == "webview"
+
+    def test_ipad_mac_ua_allowed_when_bound_to_ios(self):
+        assert auth_svc.checkin_block_reason(UA_MAC_SAFARI, _iphone(model="iPad")) is None
+        assert auth_svc.checkin_block_reason(UA_MAC_SAFARI, _phone()) == "desktop"
+        assert auth_svc.checkin_block_reason(UA_MAC_SAFARI, None) == "desktop"
+
+    def test_checkin_message_mentions_desktop_site(self):
+        assert "Kompyuter versiyasi" in auth_svc.CHECKIN_BLOCK_DETAIL["desktop"]
+
+
+class TestSamePhysicalDevice:
+    def test_identical_android(self):
+        assert auth_svc.same_physical_device(_phone(), _phone(), allow_ios=False)
+
+    def test_browser_and_os_update_allowed(self):
+        now = _phone(browser_version="131", platform_version="15")
+        assert auth_svc.same_physical_device(_phone(), now, allow_ios=False)
+
+    def test_os_downgrade_rejected(self):
+        now = _phone(platform_version="13")
+        assert not auth_svc.same_physical_device(_phone(), now, allow_ios=False)
+
+    @pytest.mark.parametrize("field", ["model", "browser", "screen", "timezone"])
+    def test_field_mismatch_rejected(self, field):
+        now = _phone(**{field: "boshqa"})
+        assert not auth_svc.same_physical_device(_phone(), now, allow_ios=False)
+
+    @pytest.mark.parametrize("field", ["model", "screen", "timezone", "platform_version"])
+    def test_missing_field_rejected(self, field):
+        assert not auth_svc.same_physical_device(
+            _phone(**{field: None}), _phone(**{field: None}), allow_ios=False
+        )
+
+    def test_webview_rejected(self):
+        assert not auth_svc.same_physical_device(_phone(), _phone(webview=True), allow_ios=True)
+        assert not auth_svc.same_physical_device(_phone(webview=True), _phone(), allow_ios=True)
+
+    def test_desktop_rejected(self):
+        pc = _phone(platform="Windows")
+        assert not auth_svc.same_physical_device(pc, pc, allow_ios=True)
+
+    def test_ios_needs_setting_and_ignores_model(self):
+        assert not auth_svc.same_physical_device(_iphone(), _iphone(), allow_ios=False)
+        assert auth_svc.same_physical_device(
+            _iphone(model="iPhone"), _iphone(model=None), allow_ios=True
+        )
+
+    def test_platform_change_rejected(self):
+        assert not auth_svc.same_physical_device(_phone(), _iphone(), allow_ios=True)
+
+
+class TestDeviceCookie:
+    def _user(self, device_id=None, cookie_hash=None):
+        from app.models.enums import UserRole
+        from app.models.user import User
+
+        return User(
+            username="s",
+            password_hash="x",
+            role=UserRole.STUDENT,
+            first_name="A",
+            last_name="B",
+            device_id=device_id,
+            device_cookie_hash=cookie_hash,
+        )
+
+    def test_token_and_hash(self):
+        from app.services import device_cookie as dc
+
+        token = dc.new_device_token()
+        assert 40 <= len(token) <= 64
+        assert len(dc.token_hash(token)) == 64 and dc.token_hash(token) != token
+
+    def test_read_cookie_length_bounds(self):
+        from app.services import device_cookie as dc
+
+        def req(value):
+            r = MagicMock()
+            r.cookies = {"dvc": value} if value is not None else {}
+            return r
+
+        assert dc.read_device_cookie(req(None)) is None
+        assert dc.read_device_cookie(req("x" * 19)) is None
+        assert dc.read_device_cookie(req("x" * 129)) is None
+        assert dc.read_device_cookie(req("x" * 20)) == "x" * 20
+
+    def test_set_cookie_attributes(self):
+        from app.services import device_cookie as dc
+        from starlette.responses import Response
+
+        resp = Response()
+        dc.set_device_cookie(resp, "t" * 43)
+        header = resp.headers["set-cookie"]
+        assert header.startswith("dvc=" + "t" * 43)
+        assert "HttpOnly" in header and "Path=/api/v1" in header
+        assert "Max-Age=34560000" in header and "samesite=lax" in header.lower()
+
+    def test_cookie_match(self):
+        from app.services import device_cookie as dc
+
+        token = dc.new_device_token()
+        user = self._user("dev-aaaaaaaa", dc.token_hash(token))
+        assert dc.device_matches(user, token, "boshqa-id")  # localStorage tozalangan
+        assert not dc.device_matches(user, dc.new_device_token(), "boshqa-id")
+
+    def test_strict_device_id_alone_after_cookie_issued(self):
+        from app.services import device_cookie as dc
+
+        user = self._user("dev-aaaaaaaa", dc.token_hash(dc.new_device_token()))
+        # Ko'chirilgan device_id (cookie yo'q) — o'tmaydi
+        assert not dc.device_matches(user, None, "dev-aaaaaaaa")
+
+    def test_legacy_binding_device_id_alone(self):
+        from app.services import device_cookie as dc
+
+        user = self._user("dev-aaaaaaaa", None)
+        assert dc.device_matches(user, None, "dev-aaaaaaaa")
+        assert not dc.device_matches(user, None, "dev-bbbbbbbb")
+
+    def test_non_ascii_device_id_does_not_crash(self):
+        from app.services import device_cookie as dc
+
+        user = self._user("dev-aaaaaaaa", None)
+        assert not dc.device_matches(user, None, "qurilma-ўзбек")

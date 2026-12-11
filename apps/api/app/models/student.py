@@ -92,5 +92,15 @@ class Student(UUIDMixin, TimestampMixin, Base):
         comment="Individual minimal amaliyot vaqti (daqiqa); NULL — umumiy sozlama",
     )
 
+    # ─── Qurilma ───────────────────────────────────────────
+    # Admin ruxsati: telefoni yo'q talaba profilini kompyuterga bog'lashi mumkin.
+    # Telegram/ilova ichidagi brauzer (webview) baribir rad etiladi.
+    allow_desktop_binding: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="false",
+        comment="Admin ruxsati: profilni kompyuterga bog'lash mumkin",
+    )
+
     def __repr__(self) -> str:
         return f"<Student hemis_id={self.hemis_id} status={self.status}>"

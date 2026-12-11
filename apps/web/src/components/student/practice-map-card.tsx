@@ -77,10 +77,66 @@ type GeoState =
   | { phase: "ok"; fix: GeoFix }
   | { phase: "failed"; code: GeoErrorCode };
 
+/** Xarita ilovasida manzil matni bo'yicha qidiruv (koordinatasiz). */
+function mapSearchUrls(query: string): { google: string; yandex: string } {
+  const q = encodeURIComponent(query);
+  return {
+    google: `https://www.google.com/maps/search/?api=1&query=${q}`,
+    yandex: `https://yandex.uz/maps/?text=${q}`,
+  };
+}
+
 /**
- * Talaba kabineti: amaliyot obyekti xaritada (marker + geo-fence doirasi) va talabaning hozirgi
- * joylashuvi. "Keldim" ishlamayotganda talaba qayerda turganini va binoga qancha yaqin borishi
- * kerakligini ko'radi. Hudud (area) amaliyotida ko'rsatilmaydi (joylashuv tekshirilmaydi).
+ * Koordinatasiz ko'rinish: server talabaga tashkilot koordinatasini bermaydi (soxta GPS'ni aniq
+ * nuqtaga "sozlash" qiyinlashsin) — nomi, manzili va xaritada manzil bo'yicha qidiruv havolasi.
+ */
+function PracticePlaceCard({ assignment }: Props) {
+  const { t } = useTranslation();
+  const name = assignment.organization_name?.trim() ?? "";
+  const address = assignment.organization_address?.trim() ?? "";
+  const urls = mapSearchUrls([name, address].filter(Boolean).join(", "));
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <MapPin className="h-4 w-4 text-primary" />
+          {t("practiceMap.placeTitle")}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="text-sm">
+          <div className="font-medium break-words">{name}</div>
+          {address && (
+            <div className="text-xs text-muted-foreground break-words">{address}</div>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" size="sm">
+            <a href={urls.google} target="_blank" rel="noopener noreferrer">
+              <Navigation className="h-4 w-4" />
+              {t("practiceMap.openInMaps")}
+              <ExternalLink className="h-3 w-3 opacity-60" />
+            </a>
+          </Button>
+          <Button asChild variant="ghost" size="sm">
+            <a href={urls.yandex} target="_blank" rel="noopener noreferrer">
+              {t("practiceMap.openInYandex")}
+              <ExternalLink className="h-3 w-3 opacity-60" />
+            </a>
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">{t("practiceMap.noCoordsHint")}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Talaba kabineti: amaliyot obyekti. Koordinata bo'lsa — xaritada (marker + geo-fence doirasi)
+ * va talabaning hozirgi joylashuvi; talabaga server koordinata bermaydi, shuning uchun odatda
+ * `PracticePlaceCard` (nom, manzil, xaritada qidiruv) ko'rinadi. Hudud (area) amaliyotida
+ * ko'rsatilmaydi (joylashuv tekshirilmaydi).
  */
 export function PracticeMapCard({ assignment }: Props) {
   const { t } = useTranslation();
@@ -109,8 +165,10 @@ export function PracticeMapCard({ assignment }: Props) {
     }
   };
 
-  // Ruxsat avval berilgan bo'lsa — so'ramasdan darhol ko'rsatiladi
+  // Ruxsat avval berilgan bo'lsa — so'ramasdan darhol ko'rsatiladi (faqat xarita bo'lsa)
+  const hasPoint = org !== null;
   useEffect(() => {
+    if (!hasPoint) return;
     let cancelled = false;
     void getGeoPermissionState().then((state) => {
       if (!cancelled && state === "granted") void locate();
@@ -118,9 +176,13 @@ export function PracticeMapCard({ assignment }: Props) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [hasPoint]);
 
-  if (!org) return null;
+  if (!org) {
+    return assignment.organization_id && assignment.organization_name ? (
+      <PracticePlaceCard assignment={assignment} />
+    ) : null;
+  }
 
   const me = geo.phase === "ok" ? { lat: geo.fix.lat, lng: geo.fix.lng } : null;
   const distance = me ? distanceM(org, me) : null;

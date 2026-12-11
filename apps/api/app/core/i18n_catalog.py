@@ -458,6 +458,24 @@ EXACT: dict[str, str] = {
         "откройте сайт в Chrome или Safari."
     ),
     "Bunday login topilmadi": "Такой логин не найден",
+    # ── Qurilma bog'lash: faqat telefondagi oddiy brauzer (2026-12-10) ───────
+    "Profilingiz faqat telefoningizga bog'lanadi. Saytni telefoningizdagi Chrome (Android) "
+    "yoki Safari (iPhone) brauzerida oching.": (
+        "Ваш профиль привязывается только к телефону. Откройте сайт в браузере Chrome (Android) "
+        "или Safari (iPhone) на своём телефоне."
+    ),
+    "Siz Telegram (yoki boshqa ilova) ichidagi brauzerdasiz. ⋮ menyusidan «Brauzerda ochish»ni "
+    "tanlang yoki havolani Chrome/Safari'ga ko'chiring.": (
+        "Вы во встроенном браузере Telegram (или другого приложения). Выберите «Открыть в "
+        "браузере» в меню ⋮ или скопируйте ссылку в Chrome/Safari."
+    ),
+    "Davomat faqat telefondan belgilanadi. Saytni telefoningizdagi Chrome (Android) yoki "
+    "Safari (iPhone) brauzerida oching. Telefondan kirgan bo'lsangiz — brauzer menyusida "
+    "«Kompyuter versiyasi» (Desktop site) belgisini olib tashlang.": (
+        "Посещаемость отмечается только с телефона. Откройте сайт в браузере Chrome (Android) "
+        "или Safari (iPhone) на своём телефоне. Если вы вошли с телефона — снимите в меню "
+        "браузера флажок «Версия для ПК» (Desktop site)."
+    ),
     "Qurilma aniqlanmadi. Sahifani yangilab, qayta urinib ko'ring.": (
         "Устройство не определено. Обновите страницу и попробуйте снова."
     ),

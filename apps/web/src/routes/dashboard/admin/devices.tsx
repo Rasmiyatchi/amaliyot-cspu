@@ -72,12 +72,15 @@ export function DevicesPage() {
   const [facultyFilter, setFacultyFilter] = useState<string>(ALL);
   const [groupFilter, setGroupFilter] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  // Joriy qilishdan oldin: kompyuter yoki ilova ichidagi brauzerga bog'langanlarni topib uzish
+  const [desktopOnly, setDesktopOnly] = useState(false);
   const search = useDebounce(searchInput.trim(), 300);
   const [page, setPage] = useState(1);
   const list = useStudents(
     {
       has_device: true,
       ...(facultyFilter !== ALL ? { faculty_id: facultyFilter } : {}),
+      ...(desktopOnly ? { desktop_device: true } : {}),
       ...(groupFilter ? { group_id: groupFilter } : {}),
       ...(search ? { search } : {}),
     },
@@ -356,7 +359,28 @@ export function DevicesPage() {
             noneLabel={t("adminAssignments.allGroups")}
           />
         </div>
+        <Select
+          value={desktopOnly ? "desktop" : ALL}
+          onValueChange={(v) => {
+            setDesktopOnly(v === "desktop");
+            setPage(1);
+          }}
+        >
+          <SelectTrigger
+            className="w-full sm:w-[260px]"
+            aria-label={t("devicesPage.deviceKindLabel")}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>{t("devicesPage.deviceKindAll")}</SelectItem>
+            <SelectItem value="desktop">{t("devicesPage.deviceKindDesktop")}</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
+      {desktopOnly && (
+        <p className="mb-3 text-xs text-muted-foreground">{t("devicesPage.deviceKindDesktopHint")}</p>
+      )}
 
       {list.isPending && <TableSkeleton rows={6} columns={5} />}
       {list.error && (

@@ -40,6 +40,26 @@ def has_contract_expr() -> Any:
     return or_(app_ok, contract_ok)
 
 
+def desktop_device_expr() -> Any:
+    """Qurilma kompyuterga yoki ilova ichidagi brauzerga (webview) bog'langan.
+
+    Joriy qilishdan oldin adminlar shundaylarni topib, qurilmasini o'chira olsin: endi birinchi
+    bog'lash faqat telefondagi oddiy brauzerdan, davomat esa kompyuter/webview'dan rad etiladi.
+    """
+    from sqlalchemy import and_, or_
+
+    from app.services.auth import DESKTOP_PLATFORMS
+
+    info = User.device_info
+    return and_(
+        User.device_id.is_not(None),
+        or_(
+            info["platform"].astext.in_(sorted(DESKTOP_PLATFORMS)),
+            info["webview"].astext == "true",
+        ),
+    )
+
+
 def _student_base_select() -> Any:
     """Student + User + Group + Direction + Faculty columnlarini flat qaytaradi."""
     return (
@@ -80,6 +100,7 @@ def _student_base_select() -> Any:
             Student.degree_type,
             Student.status,
             Student.min_practice_minutes,
+            Student.allow_desktop_binding,
             has_contract_expr().label("has_contract"),
             Student.created_at,
         )
@@ -112,6 +133,7 @@ async def list_students(
     has_assignment: bool | None = None,
     has_device: bool | None = None,
     has_contract: bool | None = None,
+    desktop_device: bool | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     base = _student_base_select()
 
@@ -144,6 +166,9 @@ async def list_students(
         if has_contract is not None:
             expr = has_contract_expr()
             stmt = stmt.where(expr if has_contract else ~expr)
+        if desktop_device is not None:
+            expr = desktop_device_expr()
+            stmt = stmt.where(expr if desktop_device else ~expr)
         if has_assignment is not None:
             asn_subq = (
                 select(1)
@@ -431,6 +456,7 @@ async def reset_device(db: AsyncSession, id_: UUID) -> dict[str, Any]:
     user = await db.get(User, student.user_id)
     if user:
         user.device_id = None
+        user.device_cookie_hash = None
         user.device_label = None
         user.device_bound_at = None
         user.device_info = None
@@ -569,7 +595,13 @@ async def bulk_reset_devices(db: AsyncSession, data: Any, user: User) -> dict[st
         result = await db.execute(
             update(User)
             .where(*bound_cond)
-            .values(device_id=None, device_label=None, device_bound_at=None, device_info=None)
+            .values(
+                device_id=None,
+                device_cookie_hash=None,
+                device_label=None,
+                device_bound_at=None,
+                device_info=None,
+            )
             .execution_options(synchronize_session=False)
         )
         reset = int(getattr(result, "rowcount", 0) or 0)

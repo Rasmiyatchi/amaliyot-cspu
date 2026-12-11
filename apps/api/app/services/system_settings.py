@@ -51,6 +51,8 @@ def _to_dict(s: SystemSettings) -> dict[str, Any]:
         "min_practice_minutes": s.min_practice_minutes,
         "force_password_change_students": s.force_password_change_students,
         "force_password_change_supervisors": s.force_password_change_supervisors,
+        "device_auto_rebind_enabled": s.device_auto_rebind_enabled,
+        "device_auto_rebind_ios": s.device_auto_rebind_ios,
         "attendance_control_enabled": enabled,
         "attendance_threshold": threshold,
         "extra": s.extra or {},

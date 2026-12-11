@@ -475,7 +475,8 @@
       "broadcast": "Xabar yubordi",
       "deviceReset": "Qurilmani uzdi",
       "login": "Tizimga kirdi",
-      "loginFailed": "Kirish xatosi"
+      "loginFailed": "Kirish xatosi",
+      "deviceRebindAuto": "Qurilma avto qayta bog'landi"
     },
     "actionColumn": "Amal",
     "actionFilter": "Amal turi",
@@ -2404,7 +2405,12 @@
       "screen": "Ekran",
       "timezone": "Vaqt mintaqasi",
       "language": "Til",
-      "resetTitle": "Qurilmani o'chirish"
+      "resetTitle": "Qurilmani o'chirish",
+      "gpu": "GPU",
+      "persisted": "Xotira doimiy",
+      "persistedYes": "ha",
+      "persistedNo": "yo'q",
+      "persistedUnknown": "noma'lum"
     },
     "accessTitle": "Tizimga kirish",
     "accessOpen": "Kirish ochiq",
@@ -2415,7 +2421,11 @@
     "restrictionLifted": "Cheklov olib tashlandi",
     "accessRestrictedGroup": "Guruh cheklovi ({{group}}): {{mode}}",
     "liftGroupRestriction": "Guruh cheklovini olib tashlash",
-    "liftGroupHint": "Butun guruh uchun ochiladi ({{count}} ta talaba)"
+    "liftGroupHint": "Butun guruh uchun ochiladi ({{count}} ta talaba)",
+    "desktopBinding": "Kompyuterga bog'lashga ruxsat",
+    "desktopBindingHint": "Telefoni yo'q talaba uchun: profil kompyuterga bog'lanadi va davomat kompyuterdan ham belgilanadi. Telegram kabi ilova ichidagi brauzer baribir rad etiladi. O'zgarish audit jurnaliga yoziladi.",
+    "desktopBindingAllowed": "Kompyuterga bog'lashga ruxsat berildi",
+    "desktopBindingDenied": "Kompyuterga bog'lash ruxsati olib tashlandi"
   },
   "studentsStudentFormDialog": {
     "autoCredentialsInfo": "Login va parol avtomatik generatsiya qilinadi (12 raqamli, \"2500\" bilan boshlanadi). Talaba birinchi kirishda parolni o'zgartiradi.",
@@ -3758,7 +3768,11 @@
     "resetOne": "{{name}} — qurilmani uzish",
     "singleTitle": "Qurilmani uzish",
     "singleText": "{{name}} qurilmasi uziladi. Talaba keyingi kirishda qayta login qiladi.",
-    "resetConfirm": "Uzish"
+    "resetConfirm": "Uzish",
+    "deviceKindLabel": "Qurilma turi",
+    "deviceKindAll": "Barcha qurilmalar",
+    "deviceKindDesktop": "Kompyuter yoki ilova brauzeri",
+    "deviceKindDesktopHint": "Kompyuterga yoki Telegram kabi ilova ichidagi brauzerga bog'langan talabalar. Bunday qurilmadan endi davomat belgilab bo'lmaydi — ularning qurilmasini uzing (telefoni yo'q talabaga kartasida «Kompyuterga bog'lashga ruxsat» bering)."
   },
   "practiceHours": {
     "none": "cheklovsiz",
@@ -3810,7 +3824,11 @@
     "acquiring": "Aniqlanmoqda…",
     "acquiringAcc": "Aniqlanmoqda… ±{{m}} m",
     "directions": "Yo'lni ko'rsatish",
-    "tip": "GPS bino ichida sust ishlashi mumkin: oynaga yaqinroq boring, Wi-Fi va joylashuvni yoqing. Ko'k doira — tashkilot hududi, nuqta — siz."
+    "tip": "GPS bino ichida sust ishlashi mumkin: oynaga yaqinroq boring, Wi-Fi va joylashuvni yoqing. Ko'k doira — tashkilot hududi, nuqta — siz.",
+    "placeTitle": "Amaliyot joyi",
+    "openInMaps": "Manzilni xaritada ochish",
+    "openInYandex": "Yandex xaritada",
+    "noCoordsHint": "Davomat bino ichida yoki yonida turib belgilanadi. «Kelish» tugmasini bosishdan oldin telefonda joylashuv (GPS) yoqilganini tekshiring."
   },
   "sessions": {
     "title": "Faol sessiyalar",
@@ -3986,5 +4004,13 @@
     "toastPartial": "{{n}} ta cheklandi, {{skipped}} tasi o'tkazib yuborildi (allaqachon cheklangan yoki davomati endi chegaradan past emas)",
     "banner": "Past davomat: {{count}} ta talaba ({{n}}% dan past) — qaror kutilmoqda",
     "bannerOpen": "Ko'rib chiqish"
+  },
+  "deviceRebind": {
+    "title": "Qurilmani avtomatik qayta bog'lash",
+    "hint": "Talaba telefonidagi sayt ma'lumoti (tozalash dasturi, xotira to'lishi) o'chib ketsa, u bloklanadi va admin qurilmani o'chirishi kerak bo'ladi. Yoqilsa: qurilma tavsifi (platforma, model, brauzer, ekran, vaqt mintaqasi) bog'langan telefonniki bilan aynan mos kelsa, login'da avtomatik qayta bog'lanadi — 30 kunda ko'pi bilan 2 marta, adminlarga xabar beriladi va audit jurnaliga yoziladi.",
+    "enabled": "Android telefonlar uchun yoqish",
+    "enabledHint": "Faqat telefondagi oddiy brauzer; kompyuter va ilova ichidagi brauzer avtomatik qayta bog'lanmaydi.",
+    "ios": "iPhone uchun ham",
+    "iosHint": "Brauzer iPhone modelini ko'rmaydi — bir xil ekranli boshqa iPhone ham mos kelishi mumkin. Ehtiyot bilan yoqing."
   }
 }

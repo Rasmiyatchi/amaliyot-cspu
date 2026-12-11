@@ -8,6 +8,7 @@ import {
   Power,
   Save,
   Settings,
+  Smartphone,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -30,6 +31,7 @@ import {
   useSystemSettings,
   useUpdateSystemSettings,
 } from "@/lib/api/system-settings";
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
 
 const MIN_FILE_MB = 1;
@@ -56,6 +58,8 @@ export function SystemSettingsPage() {
   const [practiceMins, setPracticeMins] = useState("0");
   const [forceStudents, setForceStudents] = useState(false);
   const [forceSupervisors, setForceSupervisors] = useState(false);
+  const [autoRebind, setAutoRebind] = useState(false);
+  const [autoRebindIos, setAutoRebindIos] = useState(false);
 
   useEffect(() => {
     if (data) {
@@ -70,6 +74,8 @@ export function SystemSettingsPage() {
       setPracticeMins(String(data.min_practice_minutes % 60));
       setForceStudents(data.force_password_change_students);
       setForceSupervisors(data.force_password_change_supervisors);
+      setAutoRebind(!!data.device_auto_rebind_enabled);
+      setAutoRebindIos(!!data.device_auto_rebind_ios);
     }
   }, [data]);
 
@@ -107,6 +113,8 @@ export function SystemSettingsPage() {
         min_practice_minutes: practiceMinutes,
         force_password_change_students: forceStudents,
         force_password_change_supervisors: forceSupervisors,
+        device_auto_rebind_enabled: autoRebind,
+        device_auto_rebind_ios: autoRebindIos,
       });
       toast.success(t("adminSystemSettings.settingsSaved"));
     } catch (e) {
@@ -353,6 +361,49 @@ export function SystemSettingsPage() {
                 </div>
               </label>
               <p className="text-xs text-muted-foreground">{t("loginPolicy.adminsNote")}</p>
+            </CardContent>
+          </Card>
+
+          {/* Qurilma: xuddi shu telefon tanilsa avtomatik qayta bog'lash (2026-12-10) */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Smartphone className="h-4 w-4" />
+                {t("deviceRebind.title")}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-muted-foreground">{t("deviceRebind.hint")}</p>
+              <label className="flex cursor-pointer items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={autoRebind}
+                  onChange={(e) => setAutoRebind(e.target.checked)}
+                  className="mt-0.5 h-4 w-4"
+                />
+                <div>
+                  <div className="text-sm font-medium">{t("deviceRebind.enabled")}</div>
+                  <div className="text-xs text-muted-foreground">{t("deviceRebind.enabledHint")}</div>
+                </div>
+              </label>
+              <label
+                className={cn(
+                  "flex items-start gap-3",
+                  autoRebind ? "cursor-pointer" : "cursor-not-allowed opacity-60",
+                )}
+              >
+                <input
+                  type="checkbox"
+                  checked={autoRebindIos}
+                  disabled={!autoRebind}
+                  onChange={(e) => setAutoRebindIos(e.target.checked)}
+                  className="mt-0.5 h-4 w-4"
+                />
+                <div>
+                  <div className="text-sm font-medium">{t("deviceRebind.ios")}</div>
+                  <div className="text-xs text-muted-foreground">{t("deviceRebind.iosHint")}</div>
+                </div>
+              </label>
             </CardContent>
           </Card>
 

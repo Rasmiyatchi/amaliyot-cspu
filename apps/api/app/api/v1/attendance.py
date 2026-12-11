@@ -3,7 +3,7 @@
 from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 
 from app.api.deps import (
@@ -40,6 +40,7 @@ from app.schemas.common import Paginated
 from app.services import attendance as svc
 from app.services import attendance_dashboard as dashboard_svc
 from app.services import audit_log as audit
+from app.services import device_cookie
 
 router = APIRouter(prefix="/attendance", tags=["attendance"])
 
@@ -218,12 +219,25 @@ async def list_day_overrides(
 async def student_check_in(
     assignment_id: UUID,
     payload: CheckInRequest,
+    request: Request,
+    response: Response,
     db: SessionDep,
     user: RequireStudent,
 ) -> AttendanceDayDetail:
-    return AttendanceDayDetail.model_validate(
-        await svc.student_check_in(db, assignment_id, user.id, payload)
+    cookie = device_cookie.read_device_cookie(request)
+    cookie_ok = device_cookie.cookie_matches(user, cookie)
+    result = await svc.student_check_in(
+        db,
+        assignment_id,
+        user.id,
+        payload,
+        cookie=cookie,
+        user_agent=request.headers.get("user-agent"),
     )
+    if cookie is not None and cookie_ok:
+        # Muvaffaqiyatli davomat — qurilma cookie'si muddati (400 kun) yangilanadi
+        device_cookie.set_device_cookie(response, cookie)
+    return AttendanceDayDetail.model_validate(result)
 
 
 @router.post(
@@ -234,12 +248,24 @@ async def student_check_in(
 async def student_check_out(
     assignment_id: UUID,
     payload: CheckOutRequest,
+    request: Request,
+    response: Response,
     db: SessionDep,
     user: RequireStudent,
 ) -> AttendanceDayDetail:
-    return AttendanceDayDetail.model_validate(
-        await svc.student_check_out(db, assignment_id, user.id, payload)
+    cookie = device_cookie.read_device_cookie(request)
+    cookie_ok = device_cookie.cookie_matches(user, cookie)
+    result = await svc.student_check_out(
+        db,
+        assignment_id,
+        user.id,
+        payload,
+        cookie=cookie,
+        user_agent=request.headers.get("user-agent"),
     )
+    if cookie is not None and cookie_ok:
+        device_cookie.set_device_cookie(response, cookie)
+    return AttendanceDayDetail.model_validate(result)
 
 
 @router.get(

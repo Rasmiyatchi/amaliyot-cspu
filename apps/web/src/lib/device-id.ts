@@ -2,6 +2,8 @@
  * Qurilma identifikatori (fingerprint) — bitta-qurilma login uchun.
  * Birinchi marta yaratiladi va localStorage + cookie'da (365 kun) saqlanadi.
  * Brauzer/qurilma almashtirilsa yangi ID hosil bo'ladi (bu — "boshqa qurilma").
+ * Asosiy belgi esa server qo'yadigan HttpOnly `dvc` cookie (JS o'qiy/o'chira olmaydi);
+ * localStorage tozalangan bo'lsa, server login javobida joriy ID'ni qaytaradi → `setDeviceId`.
  *
  * Qo'shimcha: `collectDeviceInfo()` — login paytida backend'ga yuboriladigan,
  * admin uchun o'qiladigan qurilma tavsifi (platforma, model, brauzer, ekran...).
@@ -29,6 +31,10 @@ export type DeviceInfo = {
   language: string | null;
   touch: boolean;
   user_agent: string;
+  /** WebGL renderer (GPU) — server kompyuterni birinchi bog'lashdan rad etadi */
+  gpu: string | null;
+  /** navigator.storage.persisted(): brauzer sayt xotirasini o'chirmaslikka va'da berganmi */
+  persisted: boolean | null;
 };
 
 /* ─── User-Agent Client Hints (TS lib'da yo'q — minimal tiplar) ─── */
@@ -104,6 +110,73 @@ export function getDeviceId(): string {
   if (storedId !== id && getCookie(COOKIE_NAME) !== id) throw new DeviceStorageError();
   currentDeviceId = id;
   return id;
+}
+
+/**
+ * Server qaytargan (bog'langan) qurilma ID'sini saqlaydi — localStorage tozalangan, lekin
+ * qurilma `dvc` cookie bo'yicha tanilgan holat. Hech qachon throw qilmaydi.
+ */
+export function setDeviceId(id: string): void {
+  const usable = usableId(id);
+  if (!usable) return;
+  try {
+    localStorage.setItem(STORAGE_KEY, usable);
+  } catch {
+    // cookie baribir yoziladi
+  }
+  setCookie(COOKIE_NAME, usable);
+  currentDeviceId = usable;
+}
+
+/**
+ * Brauzerdan sayt xotirasini (localStorage, cookie) "doimiy" qilishni so'raydi — xotira to'lganda
+ * yoki tozalashda o'chirilmasin. Natija: true/false, API yo'q bo'lsa null. Hech qachon throw
+ * qilmaydi (fon rejimida `void` bilan chaqiriladi).
+ */
+export async function requestPersistentStorage(): Promise<boolean | null> {
+  try {
+    const storage = typeof navigator !== "undefined" ? navigator.storage : undefined;
+    if (!storage || typeof storage.persist !== "function") return null;
+    if (typeof storage.persisted === "function" && (await storage.persisted())) return true;
+    return await storage.persist();
+  } catch {
+    return null;
+  }
+}
+
+/** Joriy holat (so'ramasdan) — login'da `DeviceInfo.persisted` sifatida yuboriladi. */
+async function persistedState(): Promise<boolean | null> {
+  try {
+    const storage = typeof navigator !== "undefined" ? navigator.storage : undefined;
+    if (!storage || typeof storage.persisted !== "function") return null;
+    return await storage.persisted();
+  } catch {
+    return null;
+  }
+}
+
+const GPU_MAX = 128;
+
+/** WebGL renderer: UNMASKED_RENDERER_WEBGL, bo'lmasa RENDERER. Xatoda null. */
+function webglRenderer(): string | null {
+  try {
+    if (typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    const gl = (canvas.getContext("webgl") ??
+      canvas.getContext("experimental-webgl")) as WebGLRenderingContext | null;
+    if (!gl) return null;
+    try {
+      const ext = gl.getExtension("WEBGL_debug_renderer_info");
+      const raw: unknown = ext
+        ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)
+        : gl.getParameter(gl.RENDERER);
+      return typeof raw === "string" && raw.trim() ? raw.trim().slice(0, GPU_MAX) : null;
+    } finally {
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+  } catch {
+    return null;
+  }
 }
 
 /* ─── UA parsing ─── */
@@ -236,6 +309,8 @@ export async function collectDeviceInfo(): Promise<DeviceInfo> {
     language: null,
     touch: false,
     user_agent: ua,
+    gpu: null,
+    persisted: null,
   };
 
   try {
@@ -292,6 +367,8 @@ export async function collectDeviceInfo(): Promise<DeviceInfo> {
   }
 
   if (!info.brand && info.browser) info.brand = info.browser;
+  info.gpu = webglRenderer();
+  info.persisted = await persistedState();
   return clampToServerLimits(info);
 }
 
@@ -331,6 +408,7 @@ function clampToServerLimits(info: DeviceInfo): DeviceInfo {
     screen: clip(info.screen, DEVICE_INFO_LIMITS.screen),
     timezone: clip(info.timezone, DEVICE_INFO_LIMITS.timezone),
     language: clip(info.language, DEVICE_INFO_LIMITS.language),
+    gpu: clip(info.gpu, GPU_MAX),
     user_agent: info.user_agent.slice(0, USER_AGENT_MAX),
   };
 }

@@ -33,6 +33,7 @@ import {
   useResetStudentDevice,
   useStudent,
   useUpdateStudentCredentials,
+  useUpdateStudentDevicePolicy,
 } from "@/lib/api/students";
 import { dateLocale } from "@/i18n";
 import {
@@ -132,6 +133,20 @@ function deviceFacts(
       t("studentsStudentDetailDialog.device.language", { defaultValue: "Til" }),
       str(info.language),
     ],
+    [
+      "gpu",
+      t("studentsStudentDetailDialog.device.gpu", { defaultValue: "GPU" }),
+      str(info.gpu),
+    ],
+    [
+      "persisted",
+      t("studentsStudentDetailDialog.device.persisted"),
+      info.persisted === true
+        ? t("studentsStudentDetailDialog.device.persistedYes")
+        : info.persisted === false
+          ? t("studentsStudentDetailDialog.device.persistedNo")
+          : t("studentsStudentDetailDialog.device.persistedUnknown"),
+    ],
   ];
   return facts
     .filter((f): f is [string, string, string] => f[2] !== null)
@@ -221,6 +236,7 @@ export function StudentDetailDialog({ student: row, onClose, onDeleted }: Props)
   const updateCreds = useUpdateStudentCredentials();
   const deleteStudent = useDeleteStudent();
   const resetDevice = useResetStudentDevice();
+  const devicePolicy = useUpdateStudentDevicePolicy();
   const [editOpen, setEditOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -244,6 +260,20 @@ export function StudentDetailDialog({ student: row, onClose, onDeleted }: Props)
     try {
       await liftRestriction.mutateAsync(activeRestriction.id);
       toast.success(t("studentsStudentDetailDialog.restrictionLifted"));
+    } catch (e) {
+      toast.error(describeRequestError(e, t));
+    }
+  };
+
+  const handleDesktopBinding = async (allow: boolean) => {
+    if (!student) return;
+    try {
+      await devicePolicy.mutateAsync({ id: student.id, allow });
+      toast.success(
+        allow
+          ? t("studentsStudentDetailDialog.desktopBindingAllowed")
+          : t("studentsStudentDetailDialog.desktopBindingDenied"),
+      );
     } catch (e) {
       toast.error(describeRequestError(e, t));
     }
@@ -461,6 +491,24 @@ export function StudentDetailDialog({ student: row, onClose, onDeleted }: Props)
                   {t("studentsStudentDetailDialog.noDevice")}
                 </div>
               )}
+              {/* Telefoni yo'q talaba uchun — kompyuterga bog'lash ruxsati (audit jurnaliga yoziladi) */}
+              <label className="flex cursor-pointer items-start gap-3 rounded-md border border-border p-3">
+                <input
+                  type="checkbox"
+                  checked={!!student.allow_desktop_binding}
+                  disabled={devicePolicy.isPending}
+                  onChange={(e) => void handleDesktopBinding(e.target.checked)}
+                  className="mt-0.5 h-4 w-4"
+                />
+                <div className="min-w-0">
+                  <div className="text-sm font-medium">
+                    {t("studentsStudentDetailDialog.desktopBinding")}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {t("studentsStudentDetailDialog.desktopBindingHint")}
+                  </div>
+                </div>
+              </label>
             </div>
 
             {isSuperAdmin && (

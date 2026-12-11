@@ -34,6 +34,8 @@ class StudentRead(BaseModel):
     device_label: str | None = None
     device_bound_at: datetime | None = None
     device_info: dict[str, Any] | None = None
+    #: Admin ruxsati: profilni kompyuterga bog'lash mumkin (webview baribir rad etiladi)
+    allow_desktop_binding: bool = False
 
     # Shaxsiy
     gender: Gender | None
@@ -193,6 +195,12 @@ class StudentPracticeHoursUpdate(BaseModel):
     """Talaba uchun individual kunlik majburiy vaqt. `null` — umumiy sozlamaga qaytarish."""
 
     min_practice_minutes: int | None = Field(..., ge=0, le=720)
+
+
+class StudentDevicePolicyUpdate(BaseModel):
+    """Admin: talabaga kompyuterni bog'lash ruxsati (telefoni yo'q talaba uchun)."""
+
+    allow_desktop_binding: bool
 
 
 class StudentDailyHoursSet(BaseModel):

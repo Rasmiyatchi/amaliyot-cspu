@@ -1,7 +1,10 @@
 """Auth business logic — authenticate, login, refresh, logout, qurilma bog'lash.
 
-Qurilma siyosati (talaba): bitta profil = bitta qurilma. device_id (brauzer UUID) qat'iy
-tekshiriladi; boshqa qurilma → 403 + adminlarga xabar. Qurilmani faqat admin tozalaydi.
+Qurilma siyosati (talaba): bitta profil = bitta qurilma. Qurilma server bergan HttpOnly `dvc`
+cookie (asosiy) va brauzer `device_id`si (eski bog'lanishlar uchun) bo'yicha taniladi — qarang
+`services/device_cookie.py`. Boshqa qurilma → 403 + adminlarga xabar; sozlama yoqilgan bo'lsa
+xuddi shu telefon tavsifidan tanilib avtomatik qayta bog'lanadi (`same_physical_device`).
+Birinchi bog'lash faqat telefondagi oddiy brauzerdan (`binding_block_reason`).
 User-Agent va brauzer yuborgan device_info birlashtirilib, o'qiladigan `device_label`
 ("Android 14 · Chrome 130 · Samsung SM-A546E") va to'liq `device_info` JSON saqlanadi.
 """
@@ -11,10 +14,10 @@ from __future__ import annotations
 import re
 from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException, Request, status
+from fastapi import HTTPException, Request, Response, status
 from jose import JWTError
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -30,10 +33,11 @@ from app.core.security import (
     hash_refresh_token,
     verify_password_async,
 )
-from app.models.enums import NotificationType, UserRole
 from app.models.email_verification import EmailVerificationCode
+from app.models.enums import NotificationType, UserRole
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
+from app.services import device_cookie
 from app.services.access_restriction import raise_if_restricted
 
 # Parallel refresh (bir nechta tab / bir vaqtda 401 olgan so'rovlar) uchun yengillik:
@@ -49,6 +53,32 @@ WEBVIEW_HINT = (
     " Siz ilova ichidagi brauzerdan (masalan, Telegram) kirmoqdasiz — "
     "saytni Chrome yoki Safari'da oching."
 )
+
+# Birinchi bog'lash (va avto qayta bog'lash) faqat telefondagi oddiy brauzerdan
+DESKTOP_BINDING_DETAIL = (
+    "Profilingiz faqat telefoningizga bog'lanadi. Saytni telefoningizdagi Chrome (Android) "
+    "yoki Safari (iPhone) brauzerida oching."
+)
+WEBVIEW_BINDING_DETAIL = (
+    "Siz Telegram (yoki boshqa ilova) ichidagi brauzerdasiz. ⋮ menyusidan «Brauzerda ochish»ni "
+    "tanlang yoki havolani Chrome/Safari'ga ko'chiring."
+)
+# Davomat: so'rov kompyuterdan. Android Chrome'ning "Kompyuter versiyasi" rejimi ham Linux UA
+# yuboradi — telefondagi talaba uchun maslahat qo'shilgan.
+DESKTOP_CHECKIN_DETAIL = (
+    "Davomat faqat telefondan belgilanadi. Saytni telefoningizdagi Chrome (Android) yoki "
+    "Safari (iPhone) brauzerida oching. Telefondan kirgan bo'lsangiz — brauzer menyusida "
+    "«Kompyuter versiyasi» (Desktop site) belgisini olib tashlang."
+)
+BindingBlockReason = Literal["webview", "desktop"]
+BINDING_BLOCK_DETAIL: dict[BindingBlockReason, str] = {
+    "desktop": DESKTOP_BINDING_DETAIL,
+    "webview": WEBVIEW_BINDING_DETAIL,
+}
+CHECKIN_BLOCK_DETAIL: dict[BindingBlockReason, str] = {
+    "desktop": DESKTOP_CHECKIN_DETAIL,
+    "webview": WEBVIEW_BINDING_DETAIL,
+}
 
 # Brute-force himoyasi (jarayon ichida; ko'p worker bo'lsa har biri alohida hisoblaydi)
 LOGIN_FAIL_WINDOW = timedelta(minutes=15)
@@ -203,6 +233,12 @@ def build_device_info(
         "timezone": _clean(client.get("timezone"), 64),
         "language": _clean(client.get("language"), 32),
         "touch": client.get("touch") if isinstance(client.get("touch"), bool) else None,
+        # WebGL renderer — kompyuter GPU'si (NVIDIA/Intel/...) birinchi bog'lashni rad etadi
+        "gpu": _clean(client.get("gpu"), 128),
+        # navigator.storage.persisted(): brauzer saytning xotirasini o'chirmaslikka va'da berganmi
+        "persisted": (
+            client.get("persisted") if isinstance(client.get("persisted"), bool) else None
+        ),
         "user_agent": (ua or _clean(client.get("user_agent"), 512) or "")[:512] or None,
         "ip": ip,
     }
@@ -249,6 +285,84 @@ def build_device_label(info: dict[str, Any]) -> str | None:
 
 DEVICE_ALERT_COOLDOWN = timedelta(minutes=15)
 
+# A4: birinchi bog'lash faqat telefondagi oddiy brauzerdan
+DESKTOP_PLATFORMS = frozenset({"Windows", "macOS", "Linux", "ChromeOS"})
+DESKTOP_GPU = re.compile(r"nvidia|geforce|radeon|\bamd\b|intel|swiftshader|llvmpipe", re.I)
+
+# A3: xuddi shu telefon tanilsa avtomatik qayta bog'lash (faqat login'da)
+REBIND_FIELDS = ("platform", "model", "browser", "screen", "timezone")
+REBIND_LIMIT_30D = 2
+REBIND_WINDOW = timedelta(days=30)
+REBIND_AUDIT_ACTION = "device_rebind_auto"
+
+
+def binding_block_reason(info: dict[str, Any]) -> BindingBlockReason | None:
+    """Qurilma tavsifi (`build_device_info`) bo'yicha bog'lashga to'siq.
+
+    `webview` — Telegram/Instagram ichidagi brauzer (alohida xotira, tez yo'qoladi);
+    `desktop` — kompyuter platformasi yoki kompyuter/virtual GPU (DevTools'da telefon
+    emulyatsiyasi platformani yashiradi, lekin WebGL renderer haqiqiy GPU'ni ko'rsatadi).
+    """
+    if info.get("webview"):
+        return "webview"
+    if info.get("platform") in DESKTOP_PLATFORMS:
+        return "desktop"
+    gpu = info.get("gpu")
+    if isinstance(gpu, str) and DESKTOP_GPU.search(gpu):
+        return "desktop"
+    return None
+
+
+def checkin_block_reason(
+    user_agent: str | None, bound_info: dict[str, Any] | None
+) -> BindingBlockReason | None:
+    """Davomat so'rovi kompyuter yoki ilova ichidagi brauzerdanmi (faqat server UA tahlili).
+
+    iPad Safari standart holatda "Macintosh" UA yuboradi — qurilma iOS sifatida bog'langan
+    bo'lsa, macOS UA kompyuter hisoblanmaydi.
+    """
+    parsed = parse_user_agent(user_agent)
+    if parsed["webview"]:
+        return "webview"
+    os_name = parsed["os"]
+    if os_name in DESKTOP_PLATFORMS:
+        if os_name == "macOS" and (bound_info or {}).get("platform") == "iOS":
+            return None
+        return "desktop"
+    return None
+
+
+def _major_version(value: Any) -> int | None:
+    m = re.match(r"\s*(\d+)", str(value)) if value is not None else None
+    return int(m.group(1)) if m else None
+
+
+def same_physical_device(bound: dict[str, Any], now: dict[str, Any], *, allow_ios: bool) -> bool:
+    """Bog'langan va hozirgi tavsif aynan bitta telefonnikimi (identifikatorlar yo'qolgan holat).
+
+    - ikkalasi ham webview emas; platforma faqat Android yoki iOS (iOS — `allow_ios` bilan);
+    - REBIND_FIELDS ikkalasida bo'sh emas va aynan teng (iOS'da `model` doim "iPhone" —
+      solishtirilmaydi); brauzer versiyasi solishtirilmaydi (yangilanadi);
+    - OS versiyasi (major) kamaymagan (yangilanish bo'lishi mumkin, orqaga qaytish — yo'q).
+    """
+    if bound.get("webview") or now.get("webview"):
+        return False
+    platform = now.get("platform")
+    if platform not in ("Android", "iOS") or bound.get("platform") != platform:
+        return False
+    if platform == "iOS" and not allow_ios:
+        return False
+    fields = (
+        REBIND_FIELDS if platform == "Android" else tuple(f for f in REBIND_FIELDS if f != "model")
+    )
+    for field in fields:
+        old, new = bound.get(field), now.get(field)
+        if not old or not new or old != new:
+            return False
+    old_v = _major_version(bound.get("platform_version"))
+    new_v = _major_version(now.get("platform_version"))
+    return old_v is not None and new_v is not None and new_v >= old_v
+
 
 async def _device_alert_recipients(db: AsyncSession, user: User) -> list[Any]:
     """Super adminlar + talaba fakultetining admini (yoki fakultetga biriktirilmagan admin)."""
@@ -279,7 +393,9 @@ async def _device_alert_recipients(db: AsyncSession, user: User) -> list[Any]:
     return list(rows.scalars().all())
 
 
-async def _recent_device_alert_exists(db: AsyncSession, user: User) -> bool:
+async def _recent_device_alert_exists(
+    db: AsyncSession, user: User, kind: str = "device_blocked"
+) -> bool:
     """Bir talaba qayta-qayta urinsa adminlar xabarga ko'milib ketmasin (15 daqiqada bir marta)."""
     from app.models.notification import Notification
 
@@ -290,7 +406,7 @@ async def _recent_device_alert_exists(db: AsyncSession, user: User) -> bool:
             .where(
                 Notification.type == NotificationType.GENERIC,
                 Notification.created_at >= since,
-                Notification.data["kind"].astext == "device_blocked",
+                Notification.data["kind"].astext == kind,
                 Notification.data["user_id"].astext == str(user.id),
             )
             .limit(1)
@@ -299,21 +415,177 @@ async def _recent_device_alert_exists(db: AsyncSession, user: User) -> bool:
     return found is not None
 
 
+async def allows_desktop_binding(db: AsyncSession, user_id: Any) -> bool:
+    """`students.allow_desktop_binding` — admin talabaga kompyuterni ruxsat berganmi."""
+    from app.models.student import Student
+
+    flag = (
+        await db.execute(select(Student.allow_desktop_binding).where(Student.user_id == user_id))
+    ).scalar_one_or_none()
+    return bool(flag)
+
+
+async def _binding_block(
+    db: AsyncSession, user: User, info: dict[str, Any]
+) -> BindingBlockReason | None:
+    """A4 + admin istisnosi: `allow_desktop_binding` faqat `desktop` sababini bekor qiladi."""
+    reason = binding_block_reason(info)
+    if reason == "desktop" and await allows_desktop_binding(db, user.id):
+        return None
+    return reason
+
+
+def _assign_new_device(
+    user: User,
+    device_id: str,
+    info: dict[str, Any],
+    label: str | None,
+    ua: str | None,
+    now: datetime,
+) -> str:
+    """Foydalanuvchini yangi qurilmaga bog'laydi; yangi `dvc` token qaytaradi (cookie uchun)."""
+    token = device_cookie.new_device_token()
+    user.device_id = device_id
+    user.device_cookie_hash = device_cookie.token_hash(token)
+    user.device_label = label or (ua or "")[:255] or None
+    user.device_info = {**info, "bound_at": now.isoformat()}
+    user.device_bound_at = now
+    return token
+
+
+async def _auto_rebind_settings(db: AsyncSession) -> tuple[bool, bool]:
+    from app.models.system_settings import SystemSettings
+
+    row = (
+        await db.execute(
+            select(
+                SystemSettings.device_auto_rebind_enabled,
+                SystemSettings.device_auto_rebind_ios,
+            ).limit(1)
+        )
+    ).first()
+    if row is None:
+        return False, False
+    return bool(row[0]), bool(row[1])
+
+
+async def _recent_auto_rebinds(db: AsyncSession, user: User) -> int:
+    from app.models.audit_log import AuditLog
+
+    since = datetime.now(UTC) - REBIND_WINDOW
+    count = (
+        await db.execute(
+            select(func.count(AuditLog.id)).where(
+                AuditLog.actor_user_id == user.id,
+                AuditLog.action == REBIND_AUDIT_ACTION,
+                AuditLog.created_at >= since,
+            )
+        )
+    ).scalar_one()
+    return int(count or 0)
+
+
+async def _try_auto_rebind(
+    db: AsyncSession,
+    user: User,
+    device_id: str,
+    info: dict[str, Any],
+    label: str | None,
+    request: Request,
+    response: Response,
+) -> bool:
+    """A3: identifikatorlar mos kelmadi, lekin tavsif xuddi shu telefonniki — qayta bog'lash.
+
+    Shartlar: sozlama yoqiq (iOS — alohida sozlama), `same_physical_device`, A4 to'sig'i yo'q,
+    oxirgi 30 kunda avto qayta bog'lash 2 martadan kam. O'tsa: yangi `device_id` + `dvc`,
+    eski qurilma sessiyalari yopiladi, audit va adminlarga ma'lumot xabari. Commit qiladi.
+    """
+    enabled, allow_ios = await _auto_rebind_settings(db)
+    if not enabled:
+        return False
+    if not same_physical_device(dict(user.device_info or {}), info, allow_ios=allow_ios):
+        return False
+    if await _binding_block(db, user, info) is not None:
+        return False
+    if await _recent_auto_rebinds(db, user) >= REBIND_LIMIT_30D:
+        return False
+
+    from app.models.student import Student
+    from app.services import audit_log as audit
+    from app.services import notification as notification_svc
+
+    ua, ip = _client_meta(request)
+    now = datetime.now(UTC)
+    old_device_id = user.device_id or ""
+    old_label = user.device_label
+    token = _assign_new_device(user, device_id, info, label, ua, now)
+    # Eski qurilmadagi sessiyalar yopiladi (admin "qurilmani o'chirish" kabi); yangi sessiya
+    # login oxirida beriladi
+    await revoke_all_refresh_tokens(db, user.id)
+
+    student_id = (
+        await db.execute(select(Student.id).where(Student.user_id == user.id))
+    ).scalar_one_or_none()
+    await audit.log(
+        db,
+        actor=user,
+        action=REBIND_AUDIT_ACTION,
+        entity_type="student",
+        entity_id=student_id or user.id,
+        summary=f"Qurilma avtomatik qayta bog'landi (xuddi shu telefon): {user.username}",
+        metadata={
+            "old_device_id": old_device_id[:8] or None,
+            "new_device_id": device_id[:8],
+            "label": user.device_label,
+            "previous_label": old_label,
+            "ip": ip,
+        },
+        request=request,
+    )
+
+    admin_ids = await _device_alert_recipients(db, user)
+    if admin_ids and not await _recent_device_alert_exists(db, user, "device_rebound"):
+        await notification_svc.create_bulk(
+            db,
+            user_ids=list(admin_ids),
+            type=NotificationType.GENERIC,
+            title="Qurilma avtomatik qayta bog'landi",
+            body=(
+                f"{user.full_name} ({user.username}) qurilmasi avtomatik qayta bog'landi — "
+                f"xuddi shu telefon: {user.device_label or '—'}. Hech narsa qilish shart emas; "
+                f"shubhali bo'lsa, talaba kartasida qurilmani o'chiring."
+            ),
+            data={
+                "kind": "device_rebound",
+                "user_id": str(user.id),
+                "username": user.username,
+                "device": user.device_label,
+                "ip": ip,
+            },
+        )
+    await db.commit()
+    device_cookie.set_device_cookie(response, token)
+    return True
+
+
 async def enforce_device_binding(
     db: AsyncSession,
     user: User,
     device_id: str | None,
     request: Request,
+    response: Response,
     device_info: dict[str, Any] | None = None,
 ) -> None:
-    """Talaba uchun bitta-qurilma siyosati.
+    """Talaba uchun bitta-qurilma siyosati (login'da).
 
-    - Birinchi kirish: qurilma bog'lanadi (device_id + o'qiladigan label + to'liq info).
-    - Bog'langan qurilma bilan: o'tadi (info yangilanadi — brauzer yangilangan bo'lishi mumkin).
-    - Boshqa qurilma: admin/super_admin'ga xabar yuboriladi va 403 qaytariladi.
-      Avtomatik qayta bog'lash YO'Q — faqat admin "qurilmani o'chirish" orqali.
+    1. Bog'lanmagan → A4 (faqat telefondagi oddiy brauzer; admin ruxsati bilan kompyuter) →
+       `device_id` + yangi `dvc` cookie (xeshi bazada) + tavsif yoziladi.
+    2. Bog'langan qurilma (`device_cookie.device_matches`) → o'tadi:
+       cookie mos, `device_id` boshqa (localStorage tozalangan) → `device_id` yangilanadi;
+       cookie hali berilmagan eski bog'lanish → yangi cookie; har holda muddati yangilanadi.
+    3. Mos kelmadi → A3 avto qayta bog'lash (sozlama bilan) → bo'lmasa adminlarga xabar + 403.
 
-    Faqat talaba rolga tegishli. device_id berilmasa — bog'lash o'tkazib yuboriladi.
+    Faqat talaba rolga tegishli. device_id berilmasa — 400.
     """
     if user.role != UserRole.STUDENT:
         return
@@ -329,16 +601,29 @@ async def enforce_device_binding(
     info = build_device_info(device_info, ua, ip)
     label = build_device_label(info)
     now = datetime.now(UTC)
+    cookie = device_cookie.read_device_cookie(request)
 
     if user.device_id is None:
-        user.device_id = device_id
-        user.device_label = label or (ua or "")[:255] or None
-        user.device_info = {**info, "bound_at": now.isoformat()}
-        user.device_bound_at = now
+        reason = await _binding_block(db, user, info)
+        if reason is not None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail=BINDING_BLOCK_DETAIL[reason]
+            )
+        token = _assign_new_device(user, device_id, info, label, ua, now)
         await db.commit()
+        device_cookie.set_device_cookie(response, token)
         return
 
-    if user.device_id == device_id:
+    if device_cookie.device_matches(user, cookie, device_id):
+        if cookie is not None and device_cookie.cookie_matches(user, cookie):
+            token = cookie
+        else:
+            # Cookie hali berilmagan eski bog'lanish (device_id bo'yicha tanildi)
+            token = device_cookie.new_device_token()
+            user.device_cookie_hash = device_cookie.token_hash(token)
+        if user.device_id != device_id:
+            # localStorage tozalangan — brauzer yangi ID yaratgan; login javobida qaytariladi
+            user.device_id = device_id
         # Shu qurilma — oldingi ma'lumot ustiga faqat yangi (bo'sh bo'lmagan) qiymatlar yoziladi,
         # brauzer bu safar device_info yubormasa ham brand/ekran/vaqt zonasi yo'qolmaydi.
         previous = dict(user.device_info or {})
@@ -352,6 +637,10 @@ async def enforce_device_binding(
         if new_label != user.device_label:
             user.device_label = new_label
         await db.commit()
+        device_cookie.set_device_cookie(response, token)
+        return
+
+    if await _try_auto_rebind(db, user, device_id, info, label, request, response):
         return
 
     # Boshqa qurilma — adminlarga xabar + blok
@@ -470,15 +759,15 @@ async def authenticate(
             and not user.temp_password_used
             and user.temp_password_expires_at
             and user.temp_password_expires_at > now
+            and await verify_password_async(password, user.temp_password_hash)
         ):
-            if await verify_password_async(password, user.temp_password_hash):
-                password_ok = True
-                # Bir martalik: darhol bekor qilish
-                user.temp_password_used = True
-                user.temp_password_hash = None
-                user.must_change_password = True
-                user.password_reset_required = True
-                await db.commit()
+            password_ok = True
+            # Bir martalik: darhol bekor qilish
+            user.temp_password_used = True
+            user.temp_password_hash = None
+            user.must_change_password = True
+            user.password_reset_required = True
+            await db.commit()
 
     if not password_ok:
         _record_failure(username, _ip)
@@ -849,7 +1138,10 @@ async def send_email_verification_code(
     if not sent:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Emailga tasdiqlash kodini yuborib bo'lmadi. Email manzili to'g'riligini yoki internet aloqasini tekshiring.",
+            detail=(
+                "Emailga tasdiqlash kodini yuborib bo'lmadi. Email manzili to'g'riligini yoki "
+                "internet aloqasini tekshiring."
+            ),
         )
 
     return {
@@ -936,10 +1228,7 @@ def mask_email(email: str) -> str:
     if "@" not in email:
         return "***"
     local, domain = email.split("@", 1)
-    if len(local) <= 2:
-        masked_local = local[0] + "***"
-    else:
-        masked_local = local[0] + "***" + local[-1]
+    masked_local = local[0] + "***" if len(local) <= 2 else local[0] + "***" + local[-1]
     return f"{masked_local}@{domain}"
 
 
@@ -990,7 +1279,10 @@ async def request_password_reset(
     if not user.email or not user.is_email_verified:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Ushbu talaba profilida tasdiqlangan email manzil mavjud emas. Iltimos, fakultet administratoriga murojaat qiling.",
+            detail=(
+                "Ushbu talaba profilida tasdiqlangan email manzil mavjud emas. Iltimos, fakultet "
+                "administratoriga murojaat qiling."
+            ),
         )
 
     now = datetime.now(UTC)
@@ -1001,7 +1293,10 @@ async def request_password_reset(
     ):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Vaqtinchalik parol yaqinda yuborilgan. Iltimos, 1 daqiqadan so'ng qayta urinib ko'ring.",
+            detail=(
+                "Vaqtinchalik parol yaqinda yuborilgan. Iltimos, 1 daqiqadan so'ng qayta "
+                "urinib ko'ring."
+            ),
         )
 
     import secrets
@@ -1029,7 +1324,10 @@ async def request_password_reset(
         await db.commit()
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Vaqtinchalik parolni emailga yuborishda xatolik yuz berdi. Iltimos, keyinroq qayta urinib ko'ring.",
+            detail=(
+                "Vaqtinchalik parolni emailga yuborishda xatolik yuz berdi. Iltimos, keyinroq "
+                "qayta urinib ko'ring."
+            ),
         )
 
     masked = mask_email(user.email)

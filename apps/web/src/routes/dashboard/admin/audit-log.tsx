@@ -83,6 +83,7 @@ const ACTION_LABEL_KEY: Record<string, string> = {
   reassign: "adminAuditLog.action.reassign",
   broadcast: "adminAuditLog.action.broadcast",
   device_reset: "adminAuditLog.action.deviceReset",
+  device_rebind_auto: "adminAuditLog.action.deviceRebindAuto",
   login: "adminAuditLog.action.login",
   login_failed: "adminAuditLog.action.loginFailed",
 };
@@ -104,6 +105,7 @@ const ACTION_VARIANT: Record<string, "default" | "secondary" | "destructive" | "
   reassign: "default",
   broadcast: "secondary",
   device_reset: "destructive",
+  device_rebind_auto: "secondary",
   login: "outline",
   login_failed: "destructive",
 };

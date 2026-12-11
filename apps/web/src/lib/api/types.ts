@@ -149,6 +149,8 @@ export type Student = {
   device_label: string | null;
   device_bound_at: ISODateTime | null;
   device_info?: DeviceInfo | null;
+  /** Admin ruxsati: profilni kompyuterga bog'lash mumkin (webview baribir rad etiladi) */
+  allow_desktop_binding?: boolean;
 
   gender: Gender | null;
 
@@ -428,6 +430,9 @@ export type SystemSettings = {
   /** Birinchi kirishda parolni majburiy almashtirish (rol bo'yicha); adminlar uchun doim */
   force_password_change_students: boolean;
   force_password_change_supervisors: boolean;
+  /** Xuddi shu telefon tanilsa avtomatik qayta bog'lash (2026-12-10); iOS — alohida */
+  device_auto_rebind_enabled?: boolean;
+  device_auto_rebind_ios?: boolean;
   /** Davomat nazorati (2026-11-26): chegaradan past talabalar Super Admin'ga ogohlantirish */
   attendance_control_enabled?: boolean;
   /** Past davomat chegarasi (%), standart 60 */
@@ -455,6 +460,8 @@ export type SystemSettingsUpdate = Partial<{
   min_practice_minutes: number;
   force_password_change_students: boolean;
   force_password_change_supervisors: boolean;
+  device_auto_rebind_enabled: boolean;
+  device_auto_rebind_ios: boolean;
   attendance_control_enabled: boolean;
   attendance_threshold: number;
 }>;

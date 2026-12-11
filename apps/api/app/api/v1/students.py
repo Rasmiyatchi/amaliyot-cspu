@@ -22,6 +22,7 @@ from app.schemas.student import (
     StudentCreate,
     StudentDailyHoursRead,
     StudentDailyHoursSet,
+    StudentDevicePolicyUpdate,
     StudentPracticeHoursUpdate,
     StudentRead,
     StudentUpdate,
@@ -38,7 +39,8 @@ from app.services.student import reset_device as svc_reset_device
 from app.services.student import update_credentials as svc_update_credentials
 from app.services.student import update_student as svc_update_student
 
-# O'qish (GET) — har qanday admin (biriktirish ustasi talabani tanlaydi), fakultet bo'yicha cheklangan.
+# O'qish (GET) — har qanday admin (biriktirish ustasi talabani tanlaydi), fakultet bo'yicha
+# cheklangan.
 # Yozish, o'chirish, login/parol, qurilma — faqat "structure" ruxsati bilan.
 router = APIRouter(prefix="/students", tags=["students"])
 
@@ -67,6 +69,9 @@ async def list_students(
     has_assignment: bool | None = Query(None),
     has_device: bool | None = Query(None, description="Qurilmasi bog'langanlar"),
     has_contract: bool | None = Query(None, description="Shartnoma olganlar (ariza yoki rasmiy)"),
+    desktop_device: bool | None = Query(
+        None, description="Qurilmasi kompyuter yoki ilova ichidagi brauzerga bog'langanlar"
+    ),
     search: str | None = Query(None, min_length=1, max_length=100),
 ) -> Paginated[StudentRead]:
     if user.role == UserRole.ADMIN and user.faculty_id:
@@ -86,6 +91,7 @@ async def list_students(
         has_assignment,
         has_device,
         has_contract,
+        desktop_device,
     )
     return Paginated(
         items=[StudentRead.model_validate(i) for i in items],
@@ -296,6 +302,48 @@ async def update_student_practice_hours(
             entity_id=id_,
             summary=f"Kunlik majburiy vaqt o'zgartirildi: {student.get('full_name') or id_}",
             metadata={"changes": [{"field": "min_practice_minutes", "before": old, "after": new}]},
+            request=request,
+        )
+        await db.commit()
+    return StudentRead.model_validate(await svc_get_student(db, id_))
+
+
+@router.patch(
+    "/{id_}/device-policy",
+    response_model=StudentRead,
+    summary="Admin: talabaga kompyuterni bog'lash ruxsati",
+)
+async def update_student_device_policy(
+    id_: UUID,
+    payload: StudentDevicePolicyUpdate,
+    request: Request,
+    db: SessionDep,
+    user: RequireStructure,
+) -> StudentRead:
+    """`allow_desktop_binding=true` — telefoni yo'q talaba profilini kompyuterga bog'lay oladi va
+    kompyuterdan davomat belgilay oladi. Ilova ichidagi brauzer (webview) baribir rad etiladi."""
+    student = await svc_get_student(db, id_)
+    _check_faculty_access(user, student, "tahrirlash")
+    old = bool(student.get("allow_desktop_binding"))
+    new = payload.allow_desktop_binding
+    if old != new:
+        row = await db.get(Student, id_)
+        assert row is not None  # svc_get_student 404 qaytargan bo'lardi
+        row.allow_desktop_binding = new
+        await audit.log(
+            db,
+            actor=user,
+            action="update",
+            entity_type="student",
+            entity_id=id_,
+            summary=(
+                f"Kompyuterga bog'lash {'ruxsat etildi' if new else 'taqiqlandi'}: "
+                f"{student.get('full_name') or id_}"
+            ),
+            metadata={
+                "changes": [{"field": "allow_desktop_binding", "before": old, "after": new}],
+                "username": student.get("username"),
+            },
             request=request,
         )
         await db.commit()

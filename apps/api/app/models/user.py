@@ -35,16 +35,22 @@ class User(UUIDMixin, TimestampMixin, Base):
     is_email_verified: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", index=True
     )
-    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    email_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(255))
 
     # Vaqtinchalik parol orqali parolni tiklash (TZ parol tiklash)
     temp_password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    temp_password_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    temp_password_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     temp_password_used: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    password_reset_required: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    password_reset_required: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
 
     # RBAC
     role: Mapped[UserRole] = mapped_column(
@@ -90,6 +96,14 @@ class User(UUIDMixin, TimestampMixin, Base):
         JSONB,
         nullable=True,
         comment="Bog'langan qurilma tafsiloti: platforma, model, brauzer, ekran, vaqt zonasi, IP",
+    )
+    # Server bergan HttpOnly `dvc` cookie'ning SHA-256 xeshi (cookie'ning o'zi saqlanmaydi).
+    # JS o'chira/o'qiy olmaydi — localStorage tozalansa ham qurilma tanilib qoladi.
+    device_cookie_hash: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        index=True,
+        comment="Server bergan qurilma cookie'si (dvc) SHA-256 xeshi",
     )
 
     # Admin scoping & permissions

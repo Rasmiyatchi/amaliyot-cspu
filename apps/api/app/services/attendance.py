@@ -25,6 +25,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
+from loguru import logger
 from pydantic import BaseModel
 from sqlalchemy import Select, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
@@ -48,7 +49,9 @@ from app.models.student_daily_hours import StudentDailyHours
 from app.models.supervisor import Supervisor
 from app.models.system_settings import SystemSettings
 from app.models.user import User
+from app.services import device_cookie
 from app.services.attendance_stats import compute_percent, expected_days
+from app.services.auth import CHECKIN_BLOCK_DETAIL, allows_desktop_binding, checkin_block_reason
 from app.services.search_utils import like_pattern, normalized_col
 
 # Sozlama topilmasa ishlatiladigan standart: 4 soat. Asl qiymat — system_settings
@@ -177,8 +180,18 @@ def _evaluate_geo(
 
 
 def _raise_outside_fence(
-    distance: float | None, organization: Organization | None, accuracy_m: float | None
+    distance: float | None,
+    organization: Organization | None,
+    accuracy_m: float | None,
+    *,
+    user_id: UUID | None = None,
+    assignment_id: UUID | None = None,
 ) -> None:
+    """Geo-fence'dan tashqari — talabaga masofa, radius va GPS aniqligi aytiladi.
+
+    Raqamlar ataylab qoldirilgan: talaba telefoni uni qayerda deb ko'rsatayotganini bilmasligi
+    mumkin. Rad etilgan urinish bazaga yozilmaydi, faqat INFO log (tahlil uchun).
+    """
     if distance is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -186,6 +199,15 @@ def _raise_outside_fence(
             "ruxsat bering, so'ng qayta urinib ko'ring.",
         )
     radius = int((organization.geo_radius_m if organization else None) or 100)
+    logger.info(
+        "Geo-fence rad etildi: user_id={} assignment_id={} distance_m={:.0f} radius_m={} "
+        "accuracy_m={}",
+        user_id,
+        assignment_id,
+        distance,
+        radius,
+        None if accuracy_m is None else round(float(accuracy_m)),
+    )
     accuracy = f" (GPS aniqligi ±{int(accuracy_m)} m)" if accuracy_m else ""
     raise HTTPException(
         status.HTTP_400_BAD_REQUEST,
@@ -265,12 +287,30 @@ async def _get_or_create_day(db: AsyncSession, assignment_id: UUID, day: date) -
     return attendance_day
 
 
-async def _verify_bound_device(db: AsyncSession, user_id: UUID, device_id: str | None) -> None:
-    """Davomat faqat hisob bog'langan qurilmadan: login kabi check-in/out ham tekshiriladi."""
-    bound = (
-        await db.execute(select(User.device_id).where(User.id == user_id))
-    ).scalar_one_or_none()
-    if bound and device_id != bound:
+async def _verify_bound_device(
+    db: AsyncSession,
+    user_id: UUID,
+    device_id: str | None,
+    cookie: str | None,
+    user_agent: str | None = None,
+) -> None:
+    """Davomat faqat hisob bog'langan qurilmadan, telefondagi oddiy brauzerdan.
+
+    - So'rov User-Agent'i (server tahlili) kompyuter yoki ilova ichidagi brauzer → 403
+      (`allow_desktop_binding` — kompyuterga admin ruxsati; webview baribir rad etiladi).
+    - Qurilma login kabi tekshiriladi: `dvc` cookie mos, yoki cookie hali berilmagan eski
+      bog'lanishda `device_id` mos (`device_cookie.device_matches`).
+    """
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Foydalanuvchi topilmadi")
+    reason = checkin_block_reason(user_agent, user.device_info)
+    if reason == "desktop" and await allows_desktop_binding(db, user_id):
+        reason = None
+    if reason is not None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, CHECKIN_BLOCK_DETAIL[reason])
+    bound = user.device_id is not None or user.device_cookie_hash is not None
+    if bound and not device_cookie.device_matches(user, cookie, device_id):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "Davomat faqat hisobingiz bog'langan qurilmadan belgilanadi",
@@ -431,10 +471,15 @@ async def student_check_in(
     assignment_id: UUID,
     student_user_id: UUID,
     payload: BaseModel,
+    *,
+    cookie: str | None = None,
+    user_agent: str | None = None,
 ) -> dict[str, Any]:
     assignment = await _get_assignment_for_student(db, assignment_id, student_user_id)
     _verify_assignment_open(assignment)
-    await _verify_bound_device(db, student_user_id, getattr(payload, "device_id", None))
+    await _verify_bound_device(
+        db, student_user_id, getattr(payload, "device_id", None), cookie, user_agent
+    )
     now = datetime.now(UTC)
     today = today_uzb()
     _verify_day_in_range(assignment, today)
@@ -457,7 +502,13 @@ async def student_check_in(
         organization=organization,
     )
     if not within:
-        _raise_outside_fence(distance, organization, data.get("accuracy_m"))
+        _raise_outside_fence(
+            distance,
+            organization,
+            data.get("accuracy_m"),
+            user_id=student_user_id,
+            assignment_id=assignment_id,
+        )
 
     attendance_day = await _get_or_create_day(db, assignment_id, today)
     if attendance_day.status == AttendanceDayStatus.RED:
@@ -525,10 +576,15 @@ async def student_check_out(
     assignment_id: UUID,
     student_user_id: UUID,
     payload: BaseModel,
+    *,
+    cookie: str | None = None,
+    user_agent: str | None = None,
 ) -> dict[str, Any]:
     assignment = await _get_assignment_for_student(db, assignment_id, student_user_id)
     _verify_assignment_open(assignment)
-    await _verify_bound_device(db, student_user_id, getattr(payload, "device_id", None))
+    await _verify_bound_device(
+        db, student_user_id, getattr(payload, "device_id", None), cookie, user_agent
+    )
     now = datetime.now(UTC)
     today = today_uzb()
 
@@ -575,7 +631,13 @@ async def student_check_out(
         organization=organization,
     )
     if not within:
-        _raise_outside_fence(distance, organization, data.get("accuracy_m"))
+        _raise_outside_fence(
+            distance,
+            organization,
+            data.get("accuracy_m"),
+            user_id=student_user_id,
+            assignment_id=assignment_id,
+        )
 
     event = AttendanceEvent(
         attendance_day_id=attendance_day.id,

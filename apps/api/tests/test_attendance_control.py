@@ -47,6 +47,8 @@ class TestSettings:
             min_practice_minutes=240,
             force_password_change_students=False,
             force_password_change_supervisors=False,
+            device_auto_rebind_enabled=False,
+            device_auto_rebind_ios=False,
             extra={"other": 1},
             created_at=datetime.now(UTC),
             updated_at=datetime.now(UTC),

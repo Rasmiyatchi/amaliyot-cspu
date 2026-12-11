@@ -32,7 +32,7 @@ import { Progress } from "@/components/ui/progress";
 import { dateLocale } from "@/i18n";
 import { useCheckIn, useCheckOut } from "@/lib/api/attendance";
 import type { AttendanceDayDetail, CheckInRequest, UUID } from "@/lib/api/types";
-import { DeviceStorageError, getDeviceId } from "@/lib/device-id";
+import { DeviceStorageError, getDeviceId, requestPersistentStorage } from "@/lib/device-id";
 import {
   acquirePosition,
   geoErrorTexts,
@@ -311,8 +311,10 @@ export function CheckInButton({ assignmentId, today, locationOptional = false }:
     }
 
     try {
-      if (kind === "in") await checkIn.mutateAsync({ assignmentId, data });
-      else await checkOut.mutateAsync({ assignmentId, data });
+      if (kind === "in") {
+        await checkIn.mutateAsync({ assignmentId, data });
+        void requestPersistentStorage();
+      } else await checkOut.mutateAsync({ assignmentId, data });
       // Joylashuvsiz qabul qilindi — demak bu amaliyot uchun shart emas, xato panelini yopamiz
       if (!fix) setGeo({ phase: "idle" });
       toast.success(

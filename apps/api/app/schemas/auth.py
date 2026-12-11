@@ -27,6 +27,10 @@ class DeviceInfo(BaseModel):
     language: str | None = Field(None, max_length=32)
     touch: bool | None = None
     user_agent: str | None = Field(None, max_length=512)
+    #: WebGL renderer (UNMASKED_RENDERER_WEBGL) — kompyuter GPU'si birinchi bog'lashni rad etadi
+    gpu: str | None = Field(None, max_length=128)
+    #: navigator.storage.persisted() — brauzer sayt xotirasini o'chirmaslikka va'da berganmi
+    persisted: bool | None = None
 
 
 class LoginRequest(BaseModel):
@@ -46,6 +50,9 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"  # noqa: S105  # OAuth2 token_type, parol emas
     expires_in: int  # sekund
     must_change_password: bool = False
+    #: Faqat talaba login'ida: serverdagi bog'langan qurilma ID'si. Brauzer localStorage'ni
+    #: tozalagan bo'lsa (cookie bo'yicha tanilgan) — frontend shu qiymatni qayta yozadi.
+    device_id: str | None = None
 
 
 class UserMeResponse(BaseModel):
@@ -82,7 +89,9 @@ class VerifyEmailCodeRequest(BaseModel):
 
 
 class ForgotPasswordRequest(BaseModel):
-    username: str = Field(..., min_length=3, max_length=64, description="12-xonali Amaliyot ID (login)")
+    username: str = Field(
+        ..., min_length=3, max_length=64, description="12-xonali Amaliyot ID (login)"
+    )
 
 
 class ChangePasswordRequest(BaseModel):

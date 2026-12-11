@@ -30,6 +30,8 @@ export type StudentFilters = {
   has_device?: boolean;
   /** Shartnoma olganlar (true) / olmaganlar (false) */
   has_contract?: boolean;
+  /** Qurilmasi kompyuter yoki ilova ichidagi brauzerga (webview) bog'langanlar */
+  desktop_device?: boolean;
 };
 
 export const studentKeys = {
@@ -62,6 +64,8 @@ function toQueryString(filters: StudentFilters, page: number, pageSize: number):
   if (filters.has_assignment !== undefined) qs.set("has_assignment", String(filters.has_assignment));
   if (filters.has_device !== undefined) qs.set("has_device", String(filters.has_device));
   if (filters.has_contract !== undefined) qs.set("has_contract", String(filters.has_contract));
+  if (filters.desktop_device !== undefined)
+    qs.set("desktop_device", String(filters.desktop_device));
   if (filters.search) qs.set("search", filters.search);
   return qs.toString();
 }
@@ -99,6 +103,18 @@ export function useResetStudentDevice() {
   const onSaved = useStudentSaved();
   return useMutation({
     mutationFn: (id: UUID) => api.post(`v1/students/${id}/reset-device`).json<Student>(),
+    onSuccess: onSaved,
+  });
+}
+
+/** Kompyuterga bog'lash ruxsati (telefoni yo'q talaba uchun); o'zgarish audit jurnaliga yoziladi. */
+export function useUpdateStudentDevicePolicy() {
+  const onSaved = useStudentSaved();
+  return useMutation({
+    mutationFn: ({ id, allow }: { id: UUID; allow: boolean }) =>
+      api
+        .patch(`v1/students/${id}/device-policy`, { json: { allow_desktop_binding: allow } })
+        .json<Student>(),
     onSuccess: onSaved,
   });
 }

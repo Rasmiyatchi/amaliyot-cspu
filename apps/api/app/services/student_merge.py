@@ -386,6 +386,8 @@ async def merge_students(db: AsyncSession, primary_id: UUID, secondary_id: UUID)
     if "device" in fills:
         pu.device_id, pu.device_label = su.device_id, su.device_label
         pu.device_bound_at, pu.device_info = su.device_bound_at, su.device_info
+        # Server bergan qurilma cookie'si (dvc) xeshi ham — aks holda telefon qayta bloklanardi
+        pu.device_cookie_hash = su.device_cookie_hash
     for f in STUDENT_FILL_FIELDS:
         if f in fills:
             setattr(p, f, getattr(s, f))

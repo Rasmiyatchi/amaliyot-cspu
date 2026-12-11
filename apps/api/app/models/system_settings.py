@@ -81,6 +81,22 @@ class SystemSettings(UUIDMixin, TimestampMixin, Base):
         comment="Supervizorlar birinchi kirishda parolni almashtirishga majbur",
     )
 
+    # Qurilma: talabaning bog'langan telefoni (localStorage + cookie yo'qolgan) xuddi shu telefon
+    # ekanligi tavsifidan tanilsa — avtomatik qayta bog'lash (30 kunda ko'pi bilan 2 marta).
+    # iPhone'da model doim "iPhone" — ishonchliligi past, shuning uchun alohida sozlama.
+    device_auto_rebind_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="false",
+        comment="Xuddi shu telefon tanilsa avtomatik qayta bog'lash",
+    )
+    device_auto_rebind_ios: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="false",
+        comment="Avto qayta bog'lash iPhone (iOS) uchun ham",
+    )
+
     # Kelajak sozlamalar uchun JSONB
     extra: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
 
