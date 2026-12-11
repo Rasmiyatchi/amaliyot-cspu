@@ -1,4 +1,4 @@
-"""Soxta GPS: talabaga tashkilot koordinatasi berilmaydi; hududdan tashqari xabarida masofa bor."""
+"""Talabaga tashkilot koordinatasi beriladi (xarita); hududdan tashqari xabarida masofa bor."""
 
 from types import SimpleNamespace
 from typing import Any
@@ -43,16 +43,12 @@ async def _my(role: UserRole, monkeypatch: pytest.MonkeyPatch) -> list[dict[str,
     return await pa_svc.list_my_assignments(db, user, academic_year_id="all")
 
 
-class TestStudentGeoHidden:
-    def test_hide_keeps_name_and_address(self) -> None:
-        out = pa_svc.hide_geo_for_student(_row())
-        assert all(out[k] is None for k in GEO)
-        assert out["organization_name"] == "12-maktab"
-        assert out["organization_address"].startswith("Chirchiq")
+class TestStudentSeesMap:
+    """Talaba kartada xarita va masofani ko'rishi uchun koordinata unga ham beriladi."""
 
-    async def test_student_my_assignments_null(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def test_student_my_assignments_has_geo(self, monkeypatch: pytest.MonkeyPatch) -> None:
         items = await _my(UserRole.STUDENT, monkeypatch)
-        assert items and all(items[0][k] is None for k in GEO)
+        assert items and {k: items[0][k] for k in GEO} == GEO
 
     async def test_supervisor_my_assignments_unchanged(
         self, monkeypatch: pytest.MonkeyPatch

@@ -912,27 +912,8 @@ async def list_my_assignments(
         stmt = stmt.where(PracticeAssignment.semester == semester)
 
     rows = (await db.execute(stmt.order_by(PracticeAssignment.start_date.desc()))).mappings().all()
-    items = await _hydrate_reads(db, [dict(r) for r in rows])
-    if user.role == UserRole.STUDENT:
-        items = [hide_geo_for_student(i) for i in items]
-    return items
-
-
-#: Talabaga berilmaydigan geo-fence maydonlari (soxta GPS'ni aniq nuqtaga "sozlash" qiyinlashsin)
-STUDENT_HIDDEN_GEO_FIELDS = (
-    "organization_geo_lat",
-    "organization_geo_lng",
-    "organization_geo_radius_m",
-)
-
-
-def hide_geo_for_student(item: dict[str, Any]) -> dict[str, Any]:
-    """Talaba javobida tashkilot koordinatasi va radiusi `None` (nomi va manzili qoladi).
-
-    Admin/supervizor javoblari o'zgarmaydi — bu faqat talaba uchun javob tayyorlanadigan
-    joyda (`list_my_assignments`) chaqiriladi.
-    """
-    return {**item, **dict.fromkeys(STUDENT_HIDDEN_GEO_FIELDS)}
+    items = [dict(r) for r in rows]
+    return await _hydrate_reads(db, items)
 
 
 async def delete_assignment(db: AsyncSession, id_: UUID) -> dict[str, Any]:

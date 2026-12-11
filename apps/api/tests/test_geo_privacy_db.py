@@ -1,4 +1,4 @@
-"""Talabaga koordinata berilmasligi va geo-fence xabari — HAQIQIY PostgreSQL'da (2026-12-10).
+"""Talabaga koordinata berilishi va geo-fence xabari — HAQIQIY PostgreSQL'da (2026-12-10).
 
 Faqat `TEST_DATABASE_URL` berilganda ishlaydi (bo'sh, migratsiyalangan TEST bazasi):
 
@@ -40,7 +40,6 @@ UA_ANDROID = (
     "Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/130.0.0.0 Mobile Safari/537.36"
 )
-GEO_FIELDS = ("organization_geo_lat", "organization_geo_lng", "organization_geo_radius_m")
 
 
 @pytest.fixture
@@ -112,14 +111,15 @@ async def _setup(db: AsyncSession) -> dict[str, Any]:
     return {"student": st_user, "supervisor": sv_user, "assignment": assignment}
 
 
-async def test_talaba_javobida_koordinata_yoq_admin_va_supervizorda_bor(db: AsyncSession) -> None:
+async def test_talaba_supervizor_va_admin_javobida_koordinata_bor(db: AsyncSession) -> None:
     ctx = await _setup(db)
     aid = ctx["assignment"].id
 
     mine = [a for a in await my_assignments(db, ctx["student"], "all", None) if a.id == aid]
     assert len(mine) == 1
-    assert all(getattr(mine[0], f) is None for f in GEO_FIELDS)
-    assert mine[0].organization_name and mine[0].organization_address  # nomi va manzili qoladi
+    assert mine[0].organization_geo_radius_m == 120  # talaba kartada xaritani ko'radi
+    assert mine[0].organization_geo_lat == pytest.approx(float(ORG_LAT))
+    assert mine[0].organization_name and mine[0].organization_address
 
     sup = [a for a in await my_assignments(db, ctx["supervisor"], "all", None) if a.id == aid]
     assert len(sup) == 1 and sup[0].organization_geo_radius_m == 120
