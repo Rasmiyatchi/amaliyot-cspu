@@ -9,12 +9,16 @@
  *   - umuman fix bo'lmasa — bitta past-aniqlikdagi (tarmoq) fallback so'rov;
  *   - joylashuv xizmati o'chiq (ketma-ket POSITION_UNAVAILABLE, fix yo'q) — kutmasdan fallback;
  *   - har doim `clearWatch` qilinadi.
+ * `minWaitMs` berilsa (kelish/ketish) aniqlik yetgan bo'lsa ham shuncha vaqt o'lchov yig'iladi:
+ * barcha o'lchovlar `samples`da serverga ketadi — soxta GPS izlarini aniqlash uchun
+ * (haqiqiy GPS har o'lchovda biroz "titraydi", Fake GPS ilovasi ko'pincha qotib turadi).
  *
  * Xatolar `GeoError` ko'rinishida: `code` + lokalizatsiyalangan `message` + `help`
  * (platformaga mos qadamlar: Android Chrome / iOS Safari / desktop). UI matnni
  * render paytida `geoErrorTexts(code)` orqali olishi kerak — til almashsa ham to'g'ri bo'ladi.
  */
 import i18n from "@/i18n";
+import type { GeoSample } from "@/lib/api/types";
 
 export type GeoPermissionState = "granted" | "denied" | "prompt" | "unsupported" | "unknown";
 
@@ -24,6 +28,8 @@ export type GeoFix = {
   /** metrda (95% radius) */
   accuracy: number;
   timestamp: number;
+  /** Kuzatuv davomidagi barcha o'lchovlar (tartib bo'yicha, ko'pi bilan MAX_SAMPLES) */
+  samples?: GeoSample[];
 };
 
 export type GeoErrorCode = "denied" | "unavailable" | "timeout" | "unsupported" | "insecure";
@@ -47,6 +53,8 @@ export type AcquireOptions = {
   desiredAccuracyM?: number;
   /** Maksimal kutish (default 20 000 ms) */
   maxWaitMs?: number;
+  /** Aniqlik yetgan bo'lsa ham kamida shuncha vaqt o'lchov yig'iladi (default 0) */
+  minWaitMs?: number;
   /** Har yangi eng yaxshi fix'da chaqiriladi — UI "hozirgi aniqlik"ni ko'rsatadi */
   onProgress?: (best: GeoFix) => void;
 };
@@ -121,6 +129,26 @@ function toFix(pos: GeolocationPosition): GeoFix {
   };
 }
 
+/** Serverga yuboriladigan o'lchovlar chegarasi (server 60 tadan ortig'ini rad etadi) */
+const MAX_SAMPLES = 30;
+
+const finiteOrNull = (v: number | null | undefined): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+
+function toSample(pos: GeolocationPosition): GeoSample {
+  const c = pos.coords;
+  return {
+    lat: c.latitude,
+    lng: c.longitude,
+    acc: finiteOrNull(c.accuracy),
+    alt: finiteOrNull(c.altitude),
+    alt_acc: finiteOrNull(c.altitudeAccuracy),
+    speed: finiteOrNull(c.speed),
+    heading: finiteOrNull(c.heading),
+    t: pos.timestamp,
+  };
+}
+
 function codeFromPositionError(err: GeolocationPositionError): GeoErrorCode {
   switch (err.code) {
     case 1: // PERMISSION_DENIED
@@ -141,7 +169,7 @@ function codeFromPositionError(err: GeolocationPositionError): GeoErrorCode {
 function fallbackPosition(sawUnavailable: boolean): Promise<GeoFix> {
   return new Promise((resolve, reject) => {
     navigator.geolocation.getCurrentPosition(
-      (pos) => resolve(toFix(pos)),
+      (pos) => resolve({ ...toFix(pos), samples: [toSample(pos)] }),
       (err) => {
         const code = codeFromPositionError(err);
         reject(new GeoError(code === "timeout" && sawUnavailable ? "unavailable" : code));
@@ -157,6 +185,7 @@ const UNAVAILABLE_ERRORS_BEFORE_FALLBACK = 2;
 export function acquirePosition(opts: AcquireOptions = {}): Promise<GeoFix> {
   const desired = opts.desiredAccuracyM ?? 60;
   const maxWait = opts.maxWaitMs ?? 20_000;
+  const minWait = Math.min(Math.max(opts.minWaitMs ?? 0, 0), maxWait);
 
   if (typeof window !== "undefined" && window.isSecureContext === false) {
     return Promise.reject(new GeoError("insecure"));
@@ -170,11 +199,16 @@ export function acquirePosition(opts: AcquireOptions = {}): Promise<GeoFix> {
     let settled = false;
     let watchId: number | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let minTimer: ReturnType<typeof setTimeout> | null = null;
     let unavailableErrors = 0;
+    const startedAt = Date.now();
+    const samples: GeoSample[] = [];
 
     const cleanup = () => {
       if (timer !== null) clearTimeout(timer);
       timer = null;
+      if (minTimer !== null) clearTimeout(minTimer);
+      minTimer = null;
       if (watchId !== null) {
         try {
           navigator.geolocation.clearWatch(watchId);
@@ -192,8 +226,24 @@ export function acquirePosition(opts: AcquireOptions = {}): Promise<GeoFix> {
       run();
     };
 
+    /** Eng yaxshi fix + yig'ilgan o'lchovlar bilan yakunlash */
+    const resolveBest = () => {
+      const snapshot = best;
+      if (snapshot) finish(() => resolve({ ...snapshot, samples: samples.slice() }));
+    };
+
     const onPosition = (pos: GeolocationPosition) => {
       if (settled) return;
+      const sample = toSample(pos);
+      const last = samples[samples.length - 1];
+      // Bir fix ikki marta kelsa — bitta o'lchov
+      const duplicate =
+        last !== undefined &&
+        last.t === sample.t &&
+        last.lat === sample.lat &&
+        last.lng === sample.lng;
+      if (!duplicate && samples.length < MAX_SAMPLES) samples.push(sample);
+
       const fix = toFix(pos);
       if (!best || fix.accuracy < best.accuracy) {
         best = fix;
@@ -203,7 +253,11 @@ export function acquirePosition(opts: AcquireOptions = {}): Promise<GeoFix> {
           // UI callback xatosi aniqlashni to'xtatmasin
         }
       }
-      if (fix.accuracy <= desired) finish(() => resolve(fix));
+      if (best.accuracy <= desired) {
+        const remaining = minWait - (Date.now() - startedAt);
+        if (remaining <= 0) resolveBest();
+        else if (minTimer === null) minTimer = setTimeout(resolveBest, remaining);
+      }
     };
 
     const runFallback = () =>
@@ -230,9 +284,8 @@ export function acquirePosition(opts: AcquireOptions = {}): Promise<GeoFix> {
 
     const onDeadline = () => {
       if (settled) return;
-      const snapshot = best;
-      if (snapshot) {
-        finish(() => resolve(snapshot));
+      if (best) {
+        resolveBest();
         return;
       }
       runFallback();

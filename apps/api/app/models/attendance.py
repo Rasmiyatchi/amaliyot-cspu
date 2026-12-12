@@ -6,6 +6,7 @@ AttendanceOverride: super admin tomonidan qizil→yashilga o'tkazish audit yozuv
 """
 
 from datetime import date, datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
@@ -13,12 +14,14 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Numeric,
     String,
     Text,
     UniqueConstraint,
 )
 from sqlalchemy import Enum as SAEnum
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDMixin
@@ -60,12 +63,24 @@ class AttendanceDay(UUIDMixin, TimestampMixin, Base):
     # Sabab/izoh (supervizor rad etganda yoki izoh qoldirganda)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # "Shubhali davomatlar": super admin soxta GPS belgilarini ko'rib, shubhani olib tashlagan
+    geo_dismissed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    geo_dismissed_by_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
     def __repr__(self) -> str:
         return f"<AttendanceDay assignment={self.assignment_id} date={self.date} {self.status}>"
 
 
 class AttendanceEvent(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "attendance_events"
+    __table_args__ = (
+        # Bir xil nuqta takrorini (soxta GPS belgisi) tez topish uchun
+        Index("ix_attendance_events_assignment_point", "assignment_id", "lat", "lng"),
+    )
 
     attendance_day_id: Mapped[UUID] = mapped_column(
         ForeignKey("attendance_days.id", ondelete="CASCADE"), index=True
@@ -98,6 +113,11 @@ class AttendanceEvent(UUIDMixin, TimestampMixin, Base):
     wifi_ssid: Mapped[str | None] = mapped_column(String(64), nullable=True)
     device_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Soxta GPS kuzatuvi (`services/geo_risk.py`): o'lchovlar seriyasining qisqa tavsifi va
+    # seriyadan chiqqan belgilar. Talabaga qaytarilmaydi (AttendanceEventRead'da yo'q).
+    geo_meta: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    risk_flags: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
 
     def __repr__(self) -> str:
         return f"<AttendanceEvent {self.kind} at={self.event_at} within={self.is_within_fence}>"

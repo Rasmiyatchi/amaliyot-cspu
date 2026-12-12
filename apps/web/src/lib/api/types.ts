@@ -824,6 +824,19 @@ export type AttendanceOverrideRequest = {
   reason: string;
 };
 
+/** Brauzer `watchPosition` bergan bitta GPS o'lchovi (soxta GPS kuzatuvi uchun). */
+export type GeoSample = {
+  lat: number;
+  lng: number;
+  acc: number | null;
+  alt: number | null;
+  alt_acc: number | null;
+  speed: number | null;
+  heading: number | null;
+  /** O'lchov vaqti (ms, epoch) */
+  t: number;
+};
+
 export type CheckInRequest = {
   lat?: number | null;
   lng?: number | null;
@@ -831,6 +844,69 @@ export type CheckInRequest = {
   wifi_ssid?: string | null;
   device_id?: string | null;
   note?: string | null;
+  /** Kelish/ketish oldidan yig'ilgan o'lchovlar seriyasi */
+  geo_samples?: GeoSample[] | null;
+  /** So'rov yuborilgan payt (ms, epoch) */
+  client_time?: number | null;
+};
+
+// ─── Soxta GPS kuzatuvi: "Shubhali davomatlar" (admin) ───
+
+export type GeoRiskFlag =
+  | "repeated_point"
+  | "frozen_series"
+  | "zero_accuracy"
+  | "at_center"
+  | "constant_accuracy";
+
+export type SuspiciousState = "open" | "red" | "dismissed" | "all";
+export type SuspiciousSort = "student" | "recent";
+
+/** Telefon yuborgan o'lchovlar seriyasining qisqa tavsifi */
+export type GeoMeta = {
+  n: number;
+  span_s: number | null;
+  spread_m: number | null;
+  unique_points: number | null;
+  acc_min: number | null;
+  acc_max: number | null;
+  acc_distinct: number | null;
+  alt_n: number | null;
+  speed_n: number | null;
+  age_s: number | null;
+};
+
+export type SuspiciousEvent = {
+  id: UUID;
+  kind: AttendanceEventKind;
+  event_at: ISODateTime;
+  lat: number | null;
+  lng: number | null;
+  accuracy_m: number | null;
+  distance_m: number | null;
+  flags: GeoRiskFlag[];
+  /** Shu biriktirishning boshqa kelish/ketishlarida aynan shu nuqta necha marta uchragan */
+  repeat_count: number;
+  geo_meta: GeoMeta | null;
+};
+
+export type SuspiciousDay = AttendanceDay & {
+  flags: GeoRiskFlag[];
+  student_flagged_days: number;
+  organization_geo_lat: number | null;
+  organization_geo_lng: number | null;
+  organization_geo_radius_m: number | null;
+  geo_dismissed_at: ISODateTime | null;
+  geo_dismissed_by_name: string | null;
+  events: SuspiciousEvent[];
+};
+
+export type SuspiciousDaysPage = Paginated<SuspiciousDay> & {
+  summary: {
+    days: number;
+    students: number;
+    by_flag: Record<GeoRiskFlag, number>;
+  };
 };
 
 /** GET /attendance/summary — talaba-markazli jamlanma (bir qator = bir biriktirish). */

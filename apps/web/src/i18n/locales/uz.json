@@ -416,6 +416,7 @@
     "title": "Davomat",
     "tabStudents": "Talabalar",
     "tabDays": "Kunlar",
+    "tabSuspicious": "Shubhali",
     "searchPlaceholder": "Talaba: F.I.SH., HEMIS ID yoki login...",
     "assignmentStatus": "Biriktirish holati",
     "assignmentStatusDefault": "Aktiv + qoralama",
@@ -455,6 +456,75 @@
     "bulkRedSuccess": "{{count}} ta davomat yozuvi rad etildi (qizil)",
     "confirmApprove": "Tasdiqlash",
     "confirmReject": "Rad etish"
+  },
+  "attendanceSuspicious": {
+    "observeTitle": "Kuzatish rejimi: hech kim bloklanmaydi",
+    "observeText": "Bu yerda soxta GPS belgilari bor kelish/ketishlar ko'rsatiladi. Belgi — ehtimol, isbot emas: qaror qilishdan oldin xarita va tafsilotlarni ko'ring. Kun holatini faqat super admin o'zgartiradi.",
+    "legendToggle": "Belgilar nimani anglatadi?",
+    "flags": {
+      "repeated_point": {
+        "label": "Takror nuqta",
+        "desc": "Aynan shu nuqta (≈1 sm aniqlikda) talabaning boshqa kelish yoki ketishida ham uchragan. Haqiqiy GPS ikki marta bir xil nuqta bermaydi. Istisno: bino ichida faqat Wi-Fi bo'yicha aniqlangan joylashuv takrorlanishi mumkin — bunda aniqlik odatda 20 m dan katta bo'ladi."
+      },
+      "frozen_series": {
+        "label": "Qotib qolgan nuqta",
+        "desc": "~8 soniyadagi barcha o'lchovlar aynan bir nuqtada, aniqlik ham o'zgarmagan. Haqiqiy GPS har o'lchovda biroz titraydi."
+      },
+      "zero_accuracy": {
+        "label": "Aniqlik 0 m",
+        "desc": "Telefon aniqlikni 0 m deb yuborgan. Haqiqiy qurilma bunday qiymat bermaydi."
+      },
+      "at_center": {
+        "label": "Belgining aynan ustida",
+        "desc": "Nuqta obyekt markazidan 2 m dan yaqin. Koordinata xaritadan ko'chirib, soxta GPS ilovasiga qo'yilgan bo'lishi mumkin."
+      },
+      "constant_accuracy": {
+        "label": "O'zgarmas aniqlik",
+        "desc": "Nuqta o'zgaradi, lekin aniqlik har safar aynan bir xil — nuqtani sun'iy titratadigan soxta GPS ilovalariga xos."
+      }
+    },
+    "states": {
+      "open": "Ko'rib chiqilmagan",
+      "red": "Qizil qilingan",
+      "dismissed": "Shubhasiz deb topilgan",
+      "all": "Hammasi"
+    },
+    "sorts": {
+      "student": "Ko'p shubhali kunli talabalar birinchi",
+      "recent": "Yangi sanalar birinchi"
+    },
+    "stateLabel": "Holat",
+    "sortLabel": "Tartib",
+    "summary": "{{days}} kun · {{students}} talaba",
+    "defaultRange": "sana tanlanmasa — oxirgi 30 kun",
+    "searchPlaceholder": "Talaba F.I.SH. yoki HEMIS ID",
+    "studentDays": "{{n}} ta shubhali kun",
+    "checkIn": "Kelish",
+    "checkOut": "Ketish",
+    "fromCenter": "markazdan {{m}} m",
+    "series": "{{n}} o'lchov, {{s}} s, tarqalish {{spread}} m",
+    "noSeries": "o'lchovlar seriyasi yo'q (eski yozuv yoki eski ilova)",
+    "repeated": "aynan shu nuqta yana {{n}} marta",
+    "dismissedBadge": "Shubhasiz",
+    "dismissedBy": "Shubhasiz deb belgiladi: {{name}}, {{at}}",
+    "onMap": "Xaritada",
+    "details": "Batafsil",
+    "markRed": "Qizil qilish",
+    "dismiss": "Shubhasiz",
+    "restore": "Ro'yxatga qaytarish",
+    "dismissedToast": "Kun shubhasiz deb belgilandi",
+    "restoredToast": "Kun ro'yxatga qaytarildi",
+    "redTitle": "Kunni qizil qilish",
+    "redDesc": "{{name}}, {{date}}. Belgilar: {{flags}}.",
+    "redPlaceholder": "Masalan: soxta GPS — har kuni aynan bir nuqta",
+    "emptyTitle": "Shubhali davomat topilmadi",
+    "emptyText": "Tanlangan davr va filtrlar bo'yicha soxta GPS belgisi bor kelish/ketish yo'q.",
+    "map": {
+      "center": "Obyekt markazi",
+      "legendCenter": "Obyekt markazi va radius ({{m}} m)",
+      "legendAccuracy": "Uzuq chiziqli doira — GPS aniqligi",
+      "noPoints": "Bu kunda koordinata yo'q"
+    }
   },
   "adminAuditLog": {
     "action": {

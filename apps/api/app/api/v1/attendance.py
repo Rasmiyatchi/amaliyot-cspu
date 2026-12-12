@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.api.deps import (
     CurrentUser,
     RequireAdmin,
+    RequirePractice,
     RequireStudent,
     RequireSuperAdmin,
     RequireSupervisorOrAdmin,
@@ -35,10 +36,17 @@ from app.schemas.attendance import (
     BulkAttendanceActionResult,
     CheckInRequest,
     CheckOutRequest,
+    GeoRiskFlag,
+    SuspiciousDayRead,
+    SuspiciousDaysPage,
+    SuspiciousSort,
+    SuspiciousState,
+    SuspiciousSummary,
 )
 from app.schemas.common import Paginated
 from app.services import attendance as svc
 from app.services import attendance_dashboard as dashboard_svc
+from app.services import attendance_suspicious as suspicious_svc
 from app.services import audit_log as audit
 from app.services import device_cookie
 
@@ -190,6 +198,95 @@ async def attendance_dashboard(
         faculty_id=faculty_id,
     )
     return AttendanceDashboard.model_validate(data)
+
+
+# ─── Soxta GPS kuzatuvi: shubhali davomatlar ─────────────
+
+
+@router.get(
+    "/suspicious",
+    response_model=SuspiciousDaysPage,
+    summary="Admin: soxta GPS belgilari bor kunlar (kuzatuv, hech narsa bloklanmaydi)",
+)
+async def suspicious_days(
+    db: SessionDep,
+    user: RequirePractice,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+    date_from: date | None = None,
+    date_to: date | None = None,
+    faculty_id: UUID | None = None,
+    search: str | None = Query(None, min_length=1, max_length=100),
+    flag: GeoRiskFlag | None = None,
+    state: SuspiciousState = "open",
+    sort: SuspiciousSort = "student",
+) -> SuspiciousDaysPage:
+    """Sana berilmasa — oxirgi 30 kun. Fakultet admini — faqat o'z fakulteti."""
+    if user.role == UserRole.ADMIN and user.faculty_id:
+        faculty_id = user.faculty_id
+    items, total, summary = await suspicious_svc.list_suspicious(
+        db,
+        (page - 1) * page_size,
+        page_size,
+        date_from=date_from,
+        date_to=date_to,
+        faculty_id=faculty_id,
+        search=search,
+        flag=flag,
+        state=state,
+        sort=sort,
+    )
+    return SuspiciousDaysPage(
+        items=[SuspiciousDayRead.model_validate(i) for i in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+        summary=SuspiciousSummary.model_validate(summary),
+    )
+
+
+@router.post(
+    "/suspicious/{day_id}/dismiss",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Super Admin: kunni shubhasiz deb belgilash",
+)
+async def dismiss_suspicious_day(
+    day_id: UUID, request: Request, db: SessionDep, user: RequireSuperAdmin
+) -> Response:
+    await suspicious_svc.set_dismissed(db, day_id, user.id, dismissed=True)
+    await audit.log(
+        db,
+        actor=user,
+        action="geo_dismiss",
+        entity_type="attendance_day",
+        entity_id=day_id,
+        summary="Soxta GPS shubhasi olib tashlandi",
+        request=request,
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/suspicious/{day_id}/dismiss",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Super Admin: shubhasiz belgisini olib tashlash (ro'yxatga qaytarish)",
+)
+async def restore_suspicious_day(
+    day_id: UUID, request: Request, db: SessionDep, user: RequireSuperAdmin
+) -> Response:
+    await suspicious_svc.set_dismissed(db, day_id, user.id, dismissed=False)
+    await audit.log(
+        db,
+        actor=user,
+        action="geo_restore",
+        entity_type="attendance_day",
+        entity_id=day_id,
+        summary="Kun shubhali davomatlar ro'yxatiga qaytarildi",
+        request=request,
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/days/{day_id}", response_model=AttendanceDayDetail)

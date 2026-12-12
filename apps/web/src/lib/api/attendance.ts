@@ -18,9 +18,13 @@ import type {
   AttendanceRejectRequest,
   AttendanceSummaryRow,
   CheckInRequest,
+  GeoRiskFlag,
   ISODate,
   Paginated,
   Semester,
+  SuspiciousDaysPage,
+  SuspiciousSort,
+  SuspiciousState,
   UUID,
 } from "@/lib/api/types";
 
@@ -56,6 +60,17 @@ export type AttendanceSummaryFilters = {
   sort?: AttendanceSummarySort;
 };
 
+/** "Shubhali davomatlar" (soxta GPS kuzatuvi) filtrlari. Sana berilmasa — oxirgi 30 kun. */
+export type SuspiciousFilters = {
+  date_from?: ISODate;
+  date_to?: ISODate;
+  faculty_id?: UUID;
+  search?: string;
+  flag?: GeoRiskFlag;
+  state?: SuspiciousState;
+  sort?: SuspiciousSort;
+};
+
 export const attendanceKeys = {
   all: ["attendance"] as const,
   days: (f: AttendanceFilters, page: number, pageSize: number) =>
@@ -67,6 +82,8 @@ export const attendanceKeys = {
     [...attendanceKeys.all, "today", assignmentId, day] as const,
   summary: (f: AttendanceSummaryFilters, page: number, pageSize: number) =>
     [...attendanceKeys.all, "summary", f, page, pageSize] as const,
+  suspicious: (f: SuspiciousFilters, page: number, pageSize: number) =>
+    [...attendanceKeys.all, "suspicious", f, page, pageSize] as const,
 };
 
 function qs(filters: AttendanceFilters, page: number, pageSize: number): string {
@@ -100,6 +117,20 @@ function summaryQs(filters: AttendanceSummaryFilters, page: number, pageSize: nu
   if (filters.semester) p.set("semester", filters.semester);
   if (filters.assignment_status) p.set("assignment_status", filters.assignment_status);
   if (filters.include_archived) p.set("include_archived", "true");
+  if (filters.sort) p.set("sort", filters.sort);
+  return p.toString();
+}
+
+function suspiciousQs(filters: SuspiciousFilters, page: number, pageSize: number): string {
+  const p = new URLSearchParams();
+  p.set("page", String(page));
+  p.set("page_size", String(pageSize));
+  if (filters.date_from) p.set("date_from", filters.date_from);
+  if (filters.date_to) p.set("date_to", filters.date_to);
+  if (filters.faculty_id) p.set("faculty_id", filters.faculty_id);
+  if (filters.search?.trim()) p.set("search", filters.search.trim());
+  if (filters.flag) p.set("flag", filters.flag);
+  if (filters.state) p.set("state", filters.state);
   if (filters.sort) p.set("sort", filters.sort);
   return p.toString();
 }
@@ -267,6 +298,30 @@ export function useSetAttendanceDay() {
       api
         .put(`v1/attendance/assignments/${assignmentId}/days/${day}`, { json: data })
         .json<AttendanceDayDetail>(),
+    onSuccess: () => qc.invalidateQueries({ queryKey: attendanceKeys.all }),
+  });
+}
+
+/** Soxta GPS belgilari bor kunlar (kuzatuv) — admin va super_admin. */
+export function useSuspiciousDays(filters: SuspiciousFilters = {}, page = 1, pageSize = 25) {
+  return useQuery({
+    queryKey: attendanceKeys.suspicious(filters, page, pageSize),
+    queryFn: () =>
+      api
+        .get(`v1/attendance/suspicious?${suspiciousQs(filters, page, pageSize)}`)
+        .json<SuspiciousDaysPage>(),
+    placeholderData: (prev) => prev,
+  });
+}
+
+/** Kunni "shubhasiz" deb belgilash yoki ro'yxatga qaytarish (super_admin). */
+export function useSetSuspiciousDismissed() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ dayId, dismissed }: { dayId: UUID; dismissed: boolean }) =>
+      dismissed
+        ? api.post(`v1/attendance/suspicious/${dayId}/dismiss`)
+        : api.delete(`v1/attendance/suspicious/${dayId}/dismiss`),
     onSuccess: () => qc.invalidateQueries({ queryKey: attendanceKeys.all }),
   });
 }

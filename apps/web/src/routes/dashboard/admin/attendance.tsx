@@ -1,4 +1,4 @@
-import { CalendarCheck, CalendarDays, Users } from "lucide-react";
+import { CalendarCheck, CalendarDays, ShieldAlert, Users } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -7,9 +7,10 @@ import {
   type DaysAssignmentPreset,
 } from "@/components/admin/attendance/attendance-days-tab";
 import { AttendanceStudentsTab } from "@/components/admin/attendance/attendance-students-tab";
+import { AttendanceSuspiciousTab } from "@/components/admin/attendance/attendance-suspicious-tab";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-type TabKey = "students" | "days";
+type TabKey = "students" | "days" | "suspicious";
 
 export function AttendancePage() {
   const { t } = useTranslation();
@@ -38,6 +39,10 @@ export function AttendancePage() {
             <CalendarDays className="h-4 w-4" />
             {t("adminAttendance.tabDays")}
           </TabsTrigger>
+          <TabsTrigger value="suspicious" className="flex-1 gap-1.5 sm:flex-none">
+            <ShieldAlert className="h-4 w-4" />
+            {t("adminAttendance.tabSuspicious")}
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="students">
@@ -50,6 +55,9 @@ export function AttendancePage() {
         </TabsContent>
         <TabsContent value="days">
           <AttendanceDaysTab preset={daysPreset} onClearPreset={() => setDaysPreset(null)} />
+        </TabsContent>
+        <TabsContent value="suspicious">
+          <AttendanceSuspiciousTab />
         </TabsContent>
       </Tabs>
     </div>

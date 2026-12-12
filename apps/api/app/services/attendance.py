@@ -49,7 +49,7 @@ from app.models.student_daily_hours import StudentDailyHours
 from app.models.supervisor import Supervisor
 from app.models.system_settings import SystemSettings
 from app.models.user import User
-from app.services import device_cookie
+from app.services import device_cookie, geo_risk
 from app.services.attendance_stats import compute_percent, expected_days
 from app.services.auth import CHECKIN_BLOCK_DETAIL, allows_desktop_binding, checkin_block_reason
 from app.services.search_utils import like_pattern, normalized_col
@@ -214,6 +214,26 @@ def _raise_outside_fence(
         f"Tashkilot hududidan tashqaridasiz: masofa {distance:.0f} m, ruxsat etilgan radius "
         f"{radius} m{accuracy}. Binoga yaqinroq borib qayta urinib ko'ring.",
     )
+
+
+def _observe_geo(
+    data: dict[str, Any], *, kind: AttendanceEventKind, user_id: UUID, assignment_id: UUID
+) -> tuple[dict[str, Any] | None, list[str] | None]:
+    """Soxta GPS kuzatuvi (`geo_risk`): o'lchovlar tavsifi va belgilar — faqat yoziladi.
+
+    Kuzatish rejimi (2026-12-11): belgi bo'lsa ham davomat odatdagidek qabul qilinadi.
+    """
+    meta, flags = geo_risk.evaluate_payload(data)
+    if flags:
+        logger.info(
+            "Soxta GPS belgisi (kuzatuv, bloklanmaydi): user_id={} assignment_id={} kind={} "
+            "flags={}",
+            user_id,
+            assignment_id,
+            kind.value,
+            ",".join(flags),
+        )
+    return meta, flags
 
 
 # ─── Helpers ─────────────────────────────────────────────
@@ -517,6 +537,12 @@ async def student_check_in(
             "Bugun qizil deb belgilangan — check-in mumkin emas",
         )
 
+    geo_meta, risk_flags = _observe_geo(
+        data,
+        kind=AttendanceEventKind.CHECK_IN,
+        user_id=student_user_id,
+        assignment_id=assignment_id,
+    )
     event = AttendanceEvent(
         attendance_day_id=attendance_day.id,
         assignment_id=assignment_id,
@@ -530,6 +556,8 @@ async def student_check_in(
         wifi_ssid=data.get("wifi_ssid"),
         device_id=data.get("device_id"),
         note=data.get("note"),
+        geo_meta=geo_meta,
+        risk_flags=risk_flags,
     )
     db.add(event)
 
@@ -639,6 +667,12 @@ async def student_check_out(
             assignment_id=assignment_id,
         )
 
+    geo_meta, risk_flags = _observe_geo(
+        data,
+        kind=AttendanceEventKind.CHECK_OUT,
+        user_id=student_user_id,
+        assignment_id=assignment_id,
+    )
     event = AttendanceEvent(
         attendance_day_id=attendance_day.id,
         assignment_id=assignment_id,
@@ -652,6 +686,8 @@ async def student_check_out(
         wifi_ssid=data.get("wifi_ssid"),
         device_id=data.get("device_id"),
         note=data.get("note"),
+        geo_meta=geo_meta,
+        risk_flags=risk_flags,
     )
     db.add(event)
     attendance_day.check_out_at = now

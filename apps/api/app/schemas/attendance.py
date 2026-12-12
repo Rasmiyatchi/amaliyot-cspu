@@ -19,6 +19,24 @@ from app.models.enums import (
 # ─── Events ──────────────────────────────────────────────
 
 
+class GeoSample(BaseModel):
+    """Brauzer `watchPosition` bergan bitta GPS o'lchovi (soxta GPS kuzatuvi uchun).
+
+    Qiymatlar ataylab cheklanmagan: noto'g'ri o'lchov davomatni buzmasin — server
+    (`services/geo_risk.py`) yaroqsizlarini o'zi tashlab yuboradi.
+    """
+
+    lat: float | None = None
+    lng: float | None = None
+    acc: float | None = None
+    alt: float | None = None
+    alt_acc: float | None = None
+    speed: float | None = None
+    heading: float | None = None
+    #: O'lchov vaqti — brauzer soati bo'yicha (ms, epoch)
+    t: float | None = None
+
+
 class CheckInRequest(BaseModel):
     """Talaba tomonidan yuboriladigan check-in."""
 
@@ -28,6 +46,10 @@ class CheckInRequest(BaseModel):
     wifi_ssid: str | None = Field(None, max_length=64)
     device_id: str | None = Field(None, max_length=128)
     note: str | None = None
+    #: Kelish/ketish oldidan ~8 soniyada yig'ilgan o'lchovlar (eski klientda bo'lmaydi)
+    geo_samples: list[GeoSample] | None = Field(None, max_length=60)
+    #: So'rov yuborilgan payt — brauzer soati bo'yicha (ms, epoch)
+    client_time: float | None = None
 
 
 class CheckOutRequest(CheckInRequest):
@@ -295,3 +317,75 @@ class AttendanceDashboard(BaseModel):
     directions: list[AttendanceDashboardBucket]
     groups: list[AttendanceDashboardBucket]
     courses: list[AttendanceDashboardBucket]
+
+
+# ─── Soxta GPS kuzatuvi: "Shubhali davomatlar" ──────────
+
+#: Belgilar — `services/geo_risk.py`. Seriya belgilari kelish/ketish paytida saqlanadi,
+#: nuqta belgilari bazadagi kelish/ketishlardan so'rov paytida hisoblanadi (eski kunlar ham).
+GeoRiskFlag = Literal[
+    "frozen_series",
+    "constant_accuracy",
+    "zero_accuracy",
+    "at_center",
+    "repeated_point",
+]
+SuspiciousState = Literal["open", "red", "dismissed", "all"]
+SuspiciousSort = Literal["student", "recent"]
+
+
+class GeoMetaRead(BaseModel):
+    """Telefon yuborgan o'lchovlar seriyasining qisqa tavsifi (`geo_risk.summarize_samples`)."""
+
+    n: int = 0
+    span_s: float | None = None
+    spread_m: float | None = None
+    unique_points: int | None = None
+    acc_min: float | None = None
+    acc_max: float | None = None
+    acc_distinct: int | None = None
+    alt_n: int | None = None
+    speed_n: int | None = None
+    age_s: float | None = None
+
+
+class SuspiciousEventRead(BaseModel):
+    id: UUID
+    kind: AttendanceEventKind
+    event_at: datetime
+    lat: float | None = None
+    lng: float | None = None
+    accuracy_m: float | None = None
+    distance_m: float | None = None
+    flags: list[GeoRiskFlag] = []
+    #: Shu biriktirishning boshqa kelish/ketishlarida aynan shu nuqta necha marta uchragan
+    repeat_count: int = 0
+    geo_meta: GeoMetaRead | None = None
+
+
+class SuspiciousDayRead(AttendanceDayRead):
+    flags: list[GeoRiskFlag] = []
+    #: Shu filtrlar bo'yicha talabaning shubhali kunlari soni
+    student_flagged_days: int = 0
+    organization_geo_lat: float | None = None
+    organization_geo_lng: float | None = None
+    organization_geo_radius_m: int | None = None
+    geo_dismissed_at: datetime | None = None
+    geo_dismissed_by_name: str | None = None
+    events: list[SuspiciousEventRead] = []
+
+
+class SuspiciousSummary(BaseModel):
+    """Filtrlar bo'yicha jami: shubhali kunlar, talabalar va har bir belgi uchun kunlar soni."""
+
+    days: int = 0
+    students: int = 0
+    by_flag: dict[str, int] = {}
+
+
+class SuspiciousDaysPage(BaseModel):
+    items: list[SuspiciousDayRead]
+    total: int
+    page: int
+    page_size: int
+    summary: SuspiciousSummary

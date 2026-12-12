@@ -55,6 +55,12 @@ type Props = {
 /** Shundan yomon aniqlikda qayd yuboriladi, lekin ogohlantirish ko'rsatiladi */
 const LOW_ACCURACY_M = 150;
 
+/**
+ * Kelish/ketishda kamida shuncha vaqt GPS o'lchovlari yig'iladi — serverda soxta GPS izlarini
+ * aniqlash uchun (kuzatish rejimi: davomat baribir qabul qilinadi).
+ */
+const CHECKIN_MIN_SAMPLE_MS = 8_000;
+
 /** Xato matni state'da saqlanmaydi — render paytida joriy tilda olinadi. */
 type GeoState =
   | { phase: "idle" }
@@ -254,10 +260,11 @@ export function CheckInButton({ assignmentId, today, locationOptional = false }:
   }, [hasCheckIn, today?.check_in_at, currentTime, t, requiredMinutes]);
 
   /** Har safar yangidan so'raydi — avvalgi rad brauzer ruxsat bersa qayta prompt bo'ladi. */
-  const locate = async (): Promise<GeoFix | null> => {
+  const locate = async (minWaitMs = 0): Promise<GeoFix | null> => {
     setGeo({ phase: "acquiring", bestAccuracy: null });
     try {
       const fix = await acquirePosition({
+        minWaitMs,
         onProgress: (best) => setGeo({ phase: "acquiring", bestAccuracy: best.accuracy }),
       });
       setGeo({ phase: "ok", accuracy: fix.accuracy });
@@ -291,7 +298,7 @@ export function CheckInButton({ assignmentId, today, locationOptional = false }:
 
     // GPS aniqlanmasa ham so'rov yuboriladi: hudud amaliyoti va geo-nuqtasi kiritilmagan
     // tashkilot uchun server koordinatasiz qabul qiladi; geo talab qilinsa o'zi rad etadi.
-    const fix = await locate();
+    const fix = await locate(CHECKIN_MIN_SAMPLE_MS);
     let deviceId: string;
     try {
       deviceId = getDeviceId();
@@ -308,6 +315,10 @@ export function CheckInButton({ assignmentId, today, locationOptional = false }:
       data.lat = fix.lat;
       data.lng = fix.lng;
       data.accuracy_m = fix.accuracy;
+      if (fix.samples?.length) {
+        data.geo_samples = fix.samples;
+        data.client_time = Date.now();
+      }
     }
 
     try {
