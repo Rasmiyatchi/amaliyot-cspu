@@ -20,6 +20,7 @@ import {
   parsePracticeMinutes,
 } from "@/components/attendance/practice-duration";
 import { AttendanceControlCard } from "@/components/admin/attendance-control/attendance-control-card";
+import { FinalReportDeadlineCard } from "@/components/admin/final-report-deadline/final-report-deadline-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -325,6 +326,9 @@ export function SystemSettingsPage() {
 
           {/* Davomat nazorati (2026-11-26) — o'z saqlash tugmasi bilan */}
           <AttendanceControlCard settings={data} />
+
+          {/* Yakuniy hisobot topshirish muddati (2026-12-20) — o'z saqlash tugmasi bilan */}
+          <FinalReportDeadlineCard settings={data} />
 
           {/* Kirish: birinchi kirishda parolni majburiy almashtirish */}
           <Card>

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
 import type { Attachment } from "@/lib/api/uploads";
-import type { Semester, UUID } from "@/lib/api/types";
+import type { ISODate, Semester, UUID } from "@/lib/api/types";
 
 export type FinalReportStatus = "draft" | "submitted" | "approved" | "rejected";
 
@@ -43,6 +43,20 @@ export type FinalReport = {
   assignment_semester?: Semester | null;
 };
 
+/** Talaba hisobot yuklay oladimi va qachongacha (2026-12-20). */
+export type FinalReportWindow = {
+  can_submit: boolean;
+  /** Yuklab bo'lmasa — sababi (backend matni, o'zbekcha) */
+  reason: string | null;
+  /** Faqat qaytarilgan hisobotni qayta yuklash (muddatdan qat'i nazar) */
+  resubmit_only: boolean;
+  /** Oxirgi kun: amaliyot tugashi + imtiyozli kunlar; cheklov o'chiq bo'lsa — null */
+  deadline: ISODate | null;
+  days_left: number | null;
+  grace_days: number | null;
+  today: ISODate;
+};
+
 export type FinalReportSubmitPayload = {
   title: string;
   file_attachment: Attachment;
@@ -70,6 +84,7 @@ export const finalReportKeys = {
     [...finalReportKeys.all, "list", status, filters ?? {}] as const,
   byAssignment: (assignmentId: UUID) =>
     [...finalReportKeys.all, "by-assignment", assignmentId] as const,
+  window: (assignmentId: UUID) => [...finalReportKeys.all, "window", assignmentId] as const,
 };
 
 export function useFinalReports(status?: FinalReportStatus, filters: FinalReportFilters = {}) {
@@ -87,6 +102,16 @@ export function useFinalReports(status?: FinalReportStatus, filters: FinalReport
       if (filters.semester) p.set("semester", filters.semester);
       return api.get(`v1/final-reports?${p}`).json<FinalReport[]>();
     },
+  });
+}
+
+/** Eski backend'da endpoint yo'q (404) — karta avvalgidek ishlayveradi. */
+export function useFinalReportWindow(assignmentId: UUID | null) {
+  return useQuery({
+    queryKey: assignmentId ? finalReportKeys.window(assignmentId) : [],
+    enabled: !!assignmentId,
+    retry: false,
+    queryFn: () => api.get(`v1/final-reports/window/${assignmentId}`).json<FinalReportWindow>(),
   });
 }
 

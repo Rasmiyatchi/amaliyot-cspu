@@ -439,6 +439,9 @@ export type SystemSettings = {
   attendance_control_enabled?: boolean;
   /** Past davomat chegarasi (%), standart 60 */
   attendance_threshold?: number;
+  /** Yakuniy hisobot muddati (2026-12-20): tugagach N kun; standart yoqilgan, 49 kun */
+  final_report_deadline_enabled?: boolean;
+  final_report_grace_days?: number;
   extra: Record<string, unknown>;
   created_at: ISODateTime;
   updated_at: ISODateTime;
@@ -466,6 +469,8 @@ export type SystemSettingsUpdate = Partial<{
   device_auto_rebind_ios: boolean;
   attendance_control_enabled: boolean;
   attendance_threshold: number;
+  final_report_deadline_enabled: boolean;
+  final_report_grace_days: number;
 }>;
 
 // ─── Admins (admin + super_admin users) ──────────────────

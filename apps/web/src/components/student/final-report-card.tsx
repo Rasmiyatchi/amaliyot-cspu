@@ -1,4 +1,5 @@
 import {
+  CalendarClock,
   CheckCircle2,
   Clock,
   Download,
@@ -12,6 +13,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
+import { formatTashkentDate } from "@/components/attendance/attendance-date-utils";
 import { describeRequestError } from "@/components/attendance/request-error";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -24,12 +26,14 @@ import { uploadStandaloneFile } from "@/lib/api/documents";
 import {
   useDeleteFinalReport,
   useFinalReportForAssignment,
+  useFinalReportWindow,
   useSubmitFinalReport,
   type FinalReportStatus,
 } from "@/lib/api/final-reports";
 import { downloadAttachment } from "@/lib/api/uploads";
 import type { Attachment } from "@/lib/api/uploads";
 import type { UUID } from "@/lib/api/types";
+import { dateLocale } from "@/i18n";
 
 const STATUS_LABEL: Record<FinalReportStatus, string> = {
   draft: "studentFinalReportCard.status.draft",
@@ -72,6 +76,7 @@ export function FinalReportCard({
 }) {
   const { t } = useTranslation();
   const { data: report, isPending } = useFinalReportForAssignment(assignmentId);
+  const { data: win } = useFinalReportWindow(assignmentId);
   const submit = useSubmitFinalReport();
   const del = useDeleteFinalReport();
   const [title, setTitle] = useState(() => t("studentFinalReportCard.title"));
@@ -140,6 +145,11 @@ export function FinalReportCard({
 
   const isApproved = report?.status === "approved";
   const canResubmit = !report || report.status === "rejected";
+  // Muddat (2026-12-20): server javobi bo'lmasa (eski backend) — avvalgidek ruxsat
+  const blocked = canResubmit && !!win && !win.can_submit;
+  const canUpload = canResubmit && !blocked;
+  const deadlineText = win?.deadline ? formatTashkentDate(win.deadline, dateLocale()) : null;
+  const showDeadline = !!deadlineText && !isApproved && !blocked;
   const historyCount = report?.previous_files_count ?? 0;
   // Faqat "Kutilmoqda" (submitted) holatidagi hisobotni talaba o'chira oladi (TZ item 12).
   // Oldingi variantlari bor hisobot o'chirilmaydi — aks holda tarix yo'qoladi (TZ 2026-12-19)
@@ -242,6 +252,40 @@ export function FinalReportCard({
           </div>
         )}
 
+        {!isPending && showDeadline && win && (
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+            <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+            {win.days_left !== null && win.days_left < 0 && win.resubmit_only ? (
+              <span>
+                {t("studentFinalReportCard.deadline.passedResubmit", { date: deadlineText })}
+              </span>
+            ) : (
+              <>
+                <span>{t("studentFinalReportCard.deadline.until", { date: deadlineText })}</span>
+                {win.days_left !== null && win.days_left >= 0 && (
+                  <span className="font-medium text-foreground">
+                    ·{" "}
+                    {win.days_left === 0
+                      ? t("studentFinalReportCard.deadline.lastDay")
+                      : t("studentFinalReportCard.deadline.daysLeft", { n: win.days_left })}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {!isPending && blocked && win?.reason && (
+          <Alert>
+            <AlertDescription className="space-y-1 text-sm">
+              <div>{win.reason}</div>
+              <div className="text-muted-foreground">
+                {t("studentFinalReportCard.deadline.contactSupervisor")}
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
+
         <ConfirmDialog
           open={confirmDelete}
           variant="destructive"
@@ -253,7 +297,7 @@ export function FinalReportCard({
           onClose={() => setConfirmDelete(false)}
         />
 
-        {!isPending && canResubmit && (
+        {!isPending && canUpload && (
           <div className="space-y-3 border-t border-border pt-3">
             <div>
               <Label htmlFor="final-report-title">

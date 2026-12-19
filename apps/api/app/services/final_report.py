@@ -1,7 +1,7 @@
 """FinalReport service — submit/review/return/list/delete."""
 
 import contextlib
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -9,6 +9,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock import today_uzb
 from app.models.academic import Group
 from app.models.enums import (
     AssignmentStatus,
@@ -22,6 +23,7 @@ from app.models.practice_assignment import PracticeAssignment
 from app.models.practice_type import PracticeType
 from app.models.student import Student
 from app.models.user import User
+from app.services import system_settings as settings_svc
 from app.services.semester_period import effective_semester, semester_filter
 from app.services.uploads import clean_client_attachments, is_owned_by, uploads_path
 
@@ -265,6 +267,63 @@ async def get_report_for_assignment(
     return await _hydrate(db, fr)
 
 
+APPROVED_MESSAGE = "Hisobot allaqachon tasdiqlangan"
+CANCELLED_MESSAGE = "Amaliyot bekor qilingan — hisobot yuklab bo'lmaydi"
+COMPLETED_MESSAGE = "Amaliyot yakunlangan — yangi hisobot yuklab bo'lmaydi"
+
+
+def submission_window(
+    asn: PracticeAssignment,
+    fr: FinalReport | None,
+    *,
+    deadline_enabled: bool,
+    grace_days: int,
+    today: date,
+) -> dict[str, Any]:
+    """Talaba hisobot yuklay oladimi (2026-12-20) — yuklash va talaba kartasi uchun bitta qoida.
+
+    - bekor qilingan amaliyot — yuklab bo'lmaydi; tasdiqlangan hisobot — almashtirilmaydi;
+    - rad etilgan / qayta ishlashga qaytarilgan hisobotni qayta yuklash — har doim mumkin;
+    - yangi yuklash: amaliyot yakunlanmagan va bugun ≤ tugash sanasi + N kun
+      (muddat cheklovi yoqilgan bo'lsa).
+    """
+    deadline = asn.end_date + timedelta(days=grace_days) if deadline_enabled else None
+    resubmit = fr is not None and fr.status == FinalReportStatus.REJECTED
+    reason: str | None = None
+    if asn.status == AssignmentStatus.CANCELLED:
+        reason = CANCELLED_MESSAGE
+    elif fr is not None and fr.status == FinalReportStatus.APPROVED:
+        reason = APPROVED_MESSAGE
+    elif resubmit:
+        reason = None
+    elif asn.status == AssignmentStatus.COMPLETED:
+        reason = COMPLETED_MESSAGE
+    elif deadline is not None and today > deadline:
+        reason = f"Hisobot topshirish muddati {deadline:%d.%m.%Y} da tugagan"
+    return {
+        "can_submit": reason is None,
+        "reason": reason,
+        "resubmit_only": resubmit,
+        "deadline": deadline,
+        "days_left": (deadline - today).days if deadline is not None else None,
+        "grace_days": grace_days if deadline_enabled else None,
+        "today": today,
+    }
+
+
+async def get_submission_window(db: AsyncSession, assignment_id: UUID) -> dict[str, Any]:
+    asn = await db.get(PracticeAssignment, assignment_id)
+    if not asn:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Biriktirish topilmadi")
+    fr = (
+        await db.execute(select(FinalReport).where(FinalReport.assignment_id == assignment_id))
+    ).scalar_one_or_none()
+    enabled, grace_days = settings_svc.final_report_window(await settings_svc.ensure_settings(db))
+    return submission_window(
+        asn, fr, deadline_enabled=enabled, grace_days=grace_days, today=today_uzb()
+    )
+
+
 async def submit_report(
     db: AsyncSession,
     user: User,
@@ -295,6 +354,15 @@ async def submit_report(
             select(FinalReport).where(FinalReport.assignment_id == assignment_id)
         )
     ).scalar_one_or_none()
+
+    # Muddat va holat (2026-12-20): bekor qilingan / yakunlangan / muddati o'tgan — yangi
+    # yuklash yo'q; qaytarilgan hisobotni qayta yuklash — har doim mumkin
+    enabled, grace_days = settings_svc.final_report_window(await settings_svc.ensure_settings(db))
+    window = submission_window(
+        asn, fr, deadline_enabled=enabled, grace_days=grace_days, today=today_uzb()
+    )
+    if not window["can_submit"]:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, window["reason"])
 
     # Fayl talabaning o'zi yuklagani bo'lishi shart (begona yo'l biriktirilmasin)
     existing = [fr.file_attachment] if fr and isinstance(fr.file_attachment, dict) else None

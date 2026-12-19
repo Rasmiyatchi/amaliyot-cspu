@@ -25,6 +25,9 @@ class SystemSettingsRead(BaseModel):
     #: Davomat nazorati (2026-11-26) — `extra.attendance_control` da saqlanadi (migratsiyasiz)
     attendance_control_enabled: bool = False
     attendance_threshold: int = 60
+    #: Yakuniy hisobot muddati (2026-12-20) — `extra.final_report_window` da (migratsiyasiz)
+    final_report_deadline_enabled: bool = True
+    final_report_grace_days: int = 49
     extra: dict[str, Any]
     created_at: datetime
     updated_at: datetime
@@ -54,6 +57,10 @@ class SystemSettingsUpdate(BaseModel):
     attendance_control_enabled: bool | None = None
     #: Past davomat chegarasi (%): bugungacha davomat shundan past bo'lsa — ogohlantirish
     attendance_threshold: int | None = Field(None, ge=1, le=100)
+    #: Yakuniy hisobot: amaliyot tugagach yangi hisobot faqat N kun ichida yuklanadi
+    #: (qaytarilgan hisobotni qayta yuklash har doim mumkin). O'chirilsa — cheklovsiz.
+    final_report_deadline_enabled: bool | None = None
+    final_report_grace_days: int | None = Field(None, ge=0, le=365)
 
 
 class AttendanceSettingsRead(BaseModel):

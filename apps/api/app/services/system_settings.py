@@ -27,6 +27,31 @@ _ATTENDANCE_FIELDS = {
 }
 
 
+#: Yakuniy hisobot topshirish muddati (2026-12-20) — `extra` ichida (migratsiyasiz):
+#: amaliyot tugagach yana N kun yangi hisobot yuklash mumkin; standart — 7 hafta
+FINAL_REPORT_WINDOW_KEY = "final_report_window"
+DEFAULT_FINAL_REPORT_GRACE_DAYS = 49
+MAX_FINAL_REPORT_GRACE_DAYS = 365
+_FINAL_REPORT_FIELDS = {
+    "final_report_deadline_enabled": "enabled",
+    "final_report_grace_days": "grace_days",
+}
+
+
+def final_report_window(s: SystemSettings) -> tuple[bool, int]:
+    """(muddat cheklovi yoqilganmi, imtiyozli kunlar) — kalit yo'q yoki buzuq bo'lsa standart."""
+    raw = (getattr(s, "extra", None) or {}).get(FINAL_REPORT_WINDOW_KEY)
+    cfg = raw if isinstance(raw, dict) else {}
+    days = cfg.get("grace_days")
+    if (
+        not isinstance(days, int)
+        or isinstance(days, bool)
+        or not 0 <= days <= MAX_FINAL_REPORT_GRACE_DAYS
+    ):
+        days = DEFAULT_FINAL_REPORT_GRACE_DAYS
+    return bool(cfg.get("enabled", True)), days
+
+
 def attendance_control(s: SystemSettings) -> tuple[bool, int]:
     """(yoqilganmi, chegara %) — `extra` bo'lmasa yoki buzuq bo'lsa standart qiymatlar."""
     raw = (s.extra or {}).get(ATTENDANCE_CONTROL_KEY)
@@ -39,6 +64,7 @@ def attendance_control(s: SystemSettings) -> tuple[bool, int]:
 
 def _to_dict(s: SystemSettings) -> dict[str, Any]:
     enabled, threshold = attendance_control(s)
+    report_deadline_enabled, grace_days = final_report_window(s)
     return {
         "id": s.id,
         "site_name": s.site_name,
@@ -55,6 +81,8 @@ def _to_dict(s: SystemSettings) -> dict[str, Any]:
         "device_auto_rebind_ios": s.device_auto_rebind_ios,
         "attendance_control_enabled": enabled,
         "attendance_threshold": threshold,
+        "final_report_deadline_enabled": report_deadline_enabled,
+        "final_report_grace_days": grace_days,
         "extra": s.extra or {},
         "created_at": s.created_at,
         "updated_at": s.updated_at,
@@ -84,15 +112,19 @@ async def update_settings(db: AsyncSession, data: BaseModel) -> dict[str, Any]:
     payload = data.model_dump(exclude_unset=True)
     # Davomat nazorati maydonlari — ustun emas, `extra` JSONB ichiga yoziladi. Yangi dict
     # tayinlanadi (joyida o'zgartirish SQLAlchemy'da o'zgarish sifatida aniqlanmaydi).
-    control = {k: payload.pop(k) for k in list(payload) if k in _ATTENDANCE_FIELDS}
-    control = {k: v for k, v in control.items() if v is not None}
-    if control:
-        extra = dict(s.extra or {})
-        cfg = dict(extra.get(ATTENDANCE_CONTROL_KEY) or {})
-        for key, value in control.items():
-            cfg[_ATTENDANCE_FIELDS[key]] = value
-        extra[ATTENDANCE_CONTROL_KEY] = cfg
-        s.extra = extra
+    for extra_key, fields in (
+        (ATTENDANCE_CONTROL_KEY, _ATTENDANCE_FIELDS),
+        (FINAL_REPORT_WINDOW_KEY, _FINAL_REPORT_FIELDS),
+    ):
+        control = {k: payload.pop(k) for k in list(payload) if k in fields}
+        control = {k: v for k, v in control.items() if v is not None}
+        if control:
+            extra = dict(s.extra or {})
+            cfg = dict(extra.get(extra_key) or {})
+            for key, value in control.items():
+                cfg[fields[key]] = value
+            extra[extra_key] = cfg
+            s.extra = extra
     for key, value in payload.items():
         setattr(s, key, value)
     await db.commit()

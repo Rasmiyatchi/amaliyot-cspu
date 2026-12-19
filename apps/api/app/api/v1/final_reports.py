@@ -13,6 +13,7 @@ from app.schemas.final_report import (
     FinalReportReturnRequest,
     FinalReportReviewRequest,
     FinalReportSubmit,
+    FinalReportWindowRead,
 )
 from app.services import audit_log as audit
 from app.services import final_report as svc
@@ -65,6 +66,15 @@ async def get_for_assignment(
     if user.role == UserRole.STUDENT:
         item = svc.for_student(item)
     return FinalReportRead.model_validate(item)
+
+
+@router.get("/window/{assignment_id}", response_model=FinalReportWindowRead)
+async def get_submission_window(
+    assignment_id: UUID, db: SessionDep, user: CurrentUser
+) -> FinalReportWindowRead:
+    """Talaba kartasi uchun: hisobot yuklash mumkinmi, oxirgi kun va qolgan kunlar."""
+    await assert_assignment_access(db, user, assignment_id)
+    return FinalReportWindowRead.model_validate(await svc.get_submission_window(db, assignment_id))
 
 
 @router.post(

@@ -1,6 +1,6 @@
 """FinalReport schemas."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -38,6 +38,21 @@ class FinalReportRead(BaseModel):
     assignment_semester: Semester | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class FinalReportWindowRead(BaseModel):
+    """Talaba hisobot yuklay oladimi va qachongacha (2026-12-20)."""
+
+    can_submit: bool
+    #: Yuklab bo'lmasa — sababi (o'zbekcha)
+    reason: str | None = None
+    #: Faqat qaytarilgan hisobotni qayta yuklash (muddatdan qat'i nazar)
+    resubmit_only: bool = False
+    #: Oxirgi kun (amaliyot tugashi + imtiyozli kunlar); cheklov o'chiq bo'lsa — None
+    deadline: date | None = None
+    days_left: int | None = None
+    grace_days: int | None = None
+    today: date
 
 
 class FinalReportSubmit(BaseModel):

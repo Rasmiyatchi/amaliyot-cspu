@@ -2346,7 +2346,14 @@
     },
     "changeViaSupervisor": "O'zgartirish kerak bo'lsa, amaliyot rahbaringizga murojaat qiling — u hisobotni qayta ishlashga qaytaradi.",
     "archiveLockedHint": "Yig'ma jild hisobot qayta tasdiqlangandan keyin ochiladi.",
-    "previousCount": "Oldingi variantlar: {{n}} ta (o'chirilmaydi, rahbaringizda saqlanadi)"
+    "previousCount": "Oldingi variantlar: {{n}} ta (o'chirilmaydi, rahbaringizda saqlanadi)",
+    "deadline": {
+      "until": "Topshirish muddati: {{date}} gacha",
+      "daysLeft": "{{n}} kun qoldi",
+      "lastDay": "bugun oxirgi kun",
+      "passedResubmit": "Muddat {{date}} da tugagan, lekin qaytarilgan hisobotni qayta yuklashingiz mumkin",
+      "contactSupervisor": "Savol bo'lsa, amaliyot rahbaringizga murojaat qiling."
+    }
   },
   "studentInquiryCard": {
     "bodyLabel": "Xabar",
@@ -4139,5 +4146,15 @@
       "fall": "Kuzgi semestr hisoboti",
       "spring": "Yakuniy hisobot (bahorgi)"
     }
+  },
+  "finalReportDeadline": {
+    "title": "Yakuniy hisobot topshirish muddati",
+    "enableLabel": "Amaliyot tugagach yuklash muddatini cheklash",
+    "enableHint": "Yangi hisobotni amaliyot tugash sanasidan keyin faqat belgilangan kunlar ichida yuklash mumkin. Rahbar qaytargan hisobotni qayta yuklash har doim ochiq. Bekor qilingan amaliyotga yuklab bo'lmaydi.",
+    "daysLabel": "Amaliyot tugagandan keyin necha kun",
+    "daysUnit": "kun (≈ {{weeks}} hafta)",
+    "daysInvalid": "0 dan {{max}} gacha butun son kiriting",
+    "daysHint": "Standart — 49 kun (7 hafta). 0 — faqat amaliyotning oxirgi kunigacha.",
+    "saved": "Yakuniy hisobot muddati saqlandi"
   }
 }
