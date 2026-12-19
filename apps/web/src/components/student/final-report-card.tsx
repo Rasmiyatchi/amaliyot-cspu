@@ -133,8 +133,10 @@ export function FinalReportCard({ assignmentId }: { assignmentId: UUID }) {
 
   const isApproved = report?.status === "approved";
   const canResubmit = !report || report.status === "rejected";
+  const historyCount = report?.previous_files_count ?? 0;
   // Faqat "Kutilmoqda" (submitted) holatidagi hisobotni talaba o'chira oladi (TZ item 12).
-  const canDelete = report?.status === "submitted";
+  // Oldingi variantlari bor hisobot o'chirilmaydi — aks holda tarix yo'qoladi (TZ 2026-12-19)
+  const canDelete = report?.status === "submitted" && historyCount === 0;
   const busy = submit.isPending || uploading;
 
   return (
@@ -190,12 +192,27 @@ export function FinalReportCard({ assignmentId }: { assignmentId: UUID }) {
               </Alert>
             )}
 
+            {report.status === "rejected" && (
+              <p className="text-xs text-muted-foreground">
+                {t("studentFinalReportCard.archiveLockedHint")}
+              </p>
+            )}
+
             {isApproved && (
               <Alert>
-                <AlertDescription className="text-sm">
-                  {t("studentFinalReportCard.approvedInfo")}
+                <AlertDescription className="space-y-1 text-sm">
+                  <div>{t("studentFinalReportCard.approvedInfo")}</div>
+                  <div className="text-muted-foreground">
+                    {t("studentFinalReportCard.changeViaSupervisor")}
+                  </div>
                 </AlertDescription>
               </Alert>
+            )}
+
+            {historyCount > 0 && (
+              <p className="text-xs text-muted-foreground">
+                {t("studentFinalReportCard.previousCount", { n: historyCount })}
+              </p>
             )}
 
             {canDelete && (

@@ -547,7 +547,8 @@
       "login": "Tizimga kirdi",
       "loginFailed": "Kirish xatosi",
       "deviceRebindAuto": "Qurilma avto qayta bog'landi",
-      "gradeSheetGenerated": "Qaydnoma (QR) yaratdi"
+      "gradeSheetGenerated": "Qaydnoma (QR) yaratdi",
+      "return": "Qayta ishlashga qaytardi"
     },
     "actionColumn": "Amal",
     "actionFilter": "Amal turi",
@@ -2342,7 +2343,10 @@
       "deleted": "Hisobot o'chirildi",
       "fileUploaded": "Fayl yuklandi",
       "submitted": "Hisobot yuborildi"
-    }
+    },
+    "changeViaSupervisor": "O'zgartirish kerak bo'lsa, amaliyot rahbaringizga murojaat qiling — u hisobotni qayta ishlashga qaytaradi.",
+    "archiveLockedHint": "Yig'ma jild hisobot qayta tasdiqlangandan keyin ochiladi.",
+    "previousCount": "Oldingi variantlar: {{n}} ta (o'chirilmaydi, rahbaringizda saqlanadi)"
   },
   "studentInquiryCard": {
     "bodyLabel": "Xabar",
@@ -4111,5 +4115,18 @@
     "enabledHint": "Faqat telefondagi oddiy brauzer; kompyuter va ilova ichidagi brauzer avtomatik qayta bog'lanmaydi.",
     "ios": "iPhone uchun ham",
     "iosHint": "Brauzer iPhone modelini ko'rmaydi — bir xil ekranli boshqa iPhone ham mos kelishi mumkin. Ehtiyot bilan yoqing."
+  },
+  "reportReturn": {
+    "button": "Qayta ishlashga qaytarish",
+    "title": "Hisobotni qayta ishlashga qaytarish",
+    "description": "Hisobot «Rad etilgan» holatiga o'tadi, talabaga sababi bilan xabar boradi va u yangi fayl yuklaydi. Joriy fayl o'chirilmaydi — «Oldingi variantlar»da qoladi.",
+    "reasonLabel": "Sabab (majburiy)",
+    "reasonPlaceholder": "Nima tuzatilishi kerakligini yozing",
+    "confirm": "Qaytarish",
+    "toast": "Hisobot qayta ishlashga qaytarildi"
+  },
+  "reportHistory": {
+    "title": "Oldingi variantlar ({{n}})",
+    "replacedAt": "Almashtirilgan: {{date}}"
   }
 }

@@ -1,4 +1,4 @@
-"""FinalReport service — submit/review/list/delete."""
+"""FinalReport service — submit/review/return/list/delete."""
 
 import contextlib
 from datetime import UTC, datetime
@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.academic import Group
-from app.models.enums import FinalReportStatus, UserRole
+from app.models.enums import AssignmentStatus, FinalReportStatus, NotificationType, UserRole
 from app.models.final_report import FinalReport
 from app.models.practice_assignment import PracticeAssignment
 from app.models.practice_type import PracticeType
@@ -28,7 +28,9 @@ def _row_to_dict(
     group_name: str | None = None,
     final_grade: int | None = None,
     credit_earned: bool | None = None,
+    assignment_status: AssignmentStatus | None = None,
 ) -> dict[str, Any]:
+    history = _history(fr)
     return {
         "id": fr.id,
         "assignment_id": fr.assignment_id,
@@ -47,6 +49,32 @@ def _row_to_dict(
         "reviewed_at": fr.reviewed_at,
         "created_at": fr.created_at,
         "updated_at": fr.updated_at,
+        "previous_files": history,
+        "previous_files_count": len(history),
+        "assignment_status": assignment_status,
+    }
+
+
+def _history(fr: FinalReport) -> list[dict[str, Any]]:
+    """Oldingi variantlar ro'yxati (eski yozuvlarda ustun NULL bo'ladi)."""
+    raw = getattr(fr, "previous_files", None)
+    return [h for h in raw if isinstance(h, dict)] if isinstance(raw, list) else []
+
+
+def for_student(item: dict[str, Any]) -> dict[str, Any]:
+    """Talabaga oldingi fayllarning o'zi emas, faqat soni beriladi."""
+    return {**item, "previous_files": None}
+
+
+def _history_entry(fr: FinalReport, replaced_at: datetime) -> dict[str, Any]:
+    """Almashtirilayotgan joriy variant — tarix uchun (JSON'ga yoziladigan ko'rinishda)."""
+    return {
+        "file_attachment": fr.file_attachment,
+        "title": fr.title,
+        "status": fr.status.value if fr.status else None,
+        "reviewer_note": fr.reviewer_note,
+        "reviewed_at": fr.reviewed_at.isoformat() if fr.reviewed_at else None,
+        "replaced_at": replaced_at.isoformat(),
     }
 
 
@@ -64,11 +92,13 @@ async def _hydrate(db: AsyncSession, fr: FinalReport) -> dict[str, Any]:
     reviewer_name: str | None = None
     final_grade: int | None = None
     credit_earned: bool | None = None
+    assignment_status: AssignmentStatus | None = None
 
     asn = await db.get(PracticeAssignment, fr.assignment_id)
     if asn:
         final_grade = asn.final_grade
         credit_earned = asn.credit_earned
+        assignment_status = asn.status
         student = await db.get(Student, asn.student_id)
         if student:
             user = await db.get(User, student.user_id)
@@ -95,6 +125,7 @@ async def _hydrate(db: AsyncSession, fr: FinalReport) -> dict[str, Any]:
         group_name=group_name,
         final_grade=final_grade,
         credit_earned=credit_earned,
+        assignment_status=assignment_status,
     )
 
 
@@ -141,6 +172,7 @@ async def list_reports(
             PracticeType.name.label("practice_type_name"),
             PracticeAssignment.final_grade,
             PracticeAssignment.credit_earned,
+            PracticeAssignment.status.label("assignment_status"),
             reviewer.first_name.label("rev_first"),
             reviewer.last_name.label("rev_last"),
         )
@@ -194,6 +226,7 @@ async def list_reports(
             group_name=r.group_name,
             final_grade=r.final_grade,
             credit_earned=r.credit_earned,
+            assignment_status=r.assignment_status,
         )
         for r in rows
     ]
@@ -256,6 +289,9 @@ async def submit_report(
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST, "Hisobot allaqachon tasdiqlangan"
             )
+        # Eski variant tarixga — yangi ro'yxat tayinlanadi (JSONB joyida o'zgarishi
+        # SQLAlchemy'da sezilmaydi); diskdagi eski fayl o'chirilmaydi
+        fr.previous_files = [*_history(fr), _history_entry(fr, now)]
         fr.title = title
         fr.file_attachment = file_attachment
         fr.status = FinalReportStatus.SUBMITTED
@@ -328,6 +364,86 @@ async def review_report(
     return await _hydrate(db, fr)
 
 
+RETURN_NOTIFICATION_TITLE = "Yakuniy hisobot qayta ishlashga qaytarildi"
+
+
+async def return_report(
+    db: AsyncSession,
+    user: User,
+    report_id: UUID,
+    reason: str,
+) -> dict[str, Any]:
+    """Tasdiqlangan hisobotni sabab bilan qayta ishlashga qaytaradi (o'chirish o'rniga).
+
+    Holat `rejected` bo'ladi — talaba mavjud oqim bilan yangi fayl yuklaydi; joriy fayl va
+    eski variantlar saqlanadi. Ruxsat:
+    - amaliyot rahbari — faqat o'z talabasi va biriktirish yakunlanmagan bo'lsa;
+    - admin (`practice` huquqi) — o'z doirasida, biriktirish yakunlanmagan bo'lsa;
+    - Super Admin — har doim.
+    Chaqirgan joy audit yozadi va commit qiladi.
+    """
+    from app.models.supervisor import Supervisor
+    from app.services import notification as notification_svc
+    from app.services.scoping import assert_assignment_access
+
+    if user.role not in (UserRole.SUPERVISOR, UserRole.ADMIN, UserRole.SUPER_ADMIN):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Ushbu amal uchun ruxsatingiz yo'q")
+    if user.role == UserRole.ADMIN and "practice" not in (user.permissions or []):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Sizda ushbu modulga kirish huquqi yo'q (practice)"
+        )
+
+    fr = await db.get(FinalReport, report_id)
+    if not fr:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Hisobot topilmadi")
+    asn = await db.get(PracticeAssignment, fr.assignment_id)
+    if not asn:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Biriktirish topilmadi")
+
+    if user.role == UserRole.SUPERVISOR:
+        sup_id = (
+            await db.execute(select(Supervisor.id).where(Supervisor.user_id == user.id))
+        ).scalar_one_or_none()
+        if not sup_id or asn.supervisor_id != sup_id:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, "Siz bu biriktirishga amaliyot rahbari emassiz"
+            )
+    elif user.role == UserRole.ADMIN:
+        await assert_assignment_access(db, user, asn.id)
+
+    if user.role != UserRole.SUPER_ADMIN and asn.status == AssignmentStatus.COMPLETED:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Amaliyot yakunlangan — hisobotni faqat Super Admin qaytara oladi",
+        )
+    if fr.status != FinalReportStatus.APPROVED:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Faqat tasdiqlangan hisobotni qaytarish mumkin"
+        )
+
+    fr.status = FinalReportStatus.REJECTED
+    fr.reviewer_id = user.id
+    fr.reviewer_note = reason
+    fr.reviewed_at = datetime.now(UTC)
+
+    student = await db.get(Student, asn.student_id)
+    if student:
+        await notification_svc.create(
+            db,
+            user_id=student.user_id,
+            type=NotificationType.GENERIC,
+            title=RETURN_NOTIFICATION_TITLE,
+            body=(
+                f"Yakuniy hisobotingiz qayta ishlashga qaytarildi. Sabab: {reason}. "
+                "Yangi faylni yuklang."
+            ),
+            data={"final_report_id": str(fr.id), "assignment_id": str(asn.id)},
+        )
+    await db.flush()
+    await db.refresh(fr)  # updated_at serverda yangilanadi
+    return await _hydrate(db, fr)
+
+
 async def revert_report(
     db: AsyncSession,
     user: User,
@@ -387,6 +503,12 @@ async def delete_report(
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
             "Faqat 'Kutilmoqda' holatidagi hisobotni o'chirish mumkin",
+        )
+    # Qaytarilib qayta yuklangan hisobot: o'chirilsa oldingi variantlar tarixi ham yo'qolardi
+    if _history(fr):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Hisobotning oldingi variantlari bor — uni o'chirib bo'lmaydi",
         )
 
     att = fr.file_attachment if isinstance(fr.file_attachment, dict) else None

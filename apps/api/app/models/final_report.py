@@ -35,6 +35,13 @@ class FinalReport(UUIDMixin, TimestampMixin, Base):
 
     title: Mapped[str] = mapped_column(String(500))
     file_attachment: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    #: Qayta yuklashda almashtirilgan eski variantlar (eng eskisi birinchi). Hech biri
+    #: o'chirilmaydi: {file_attachment, title, status, reviewer_note, reviewed_at, replaced_at}
+    previous_files: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSONB,
+        nullable=True,
+        comment="Almashtirilgan oldingi fayllar tarixi (eski fayllar o'chirilmaydi)",
+    )
 
     status: Mapped[FinalReportStatus] = mapped_column(
         SAEnum(

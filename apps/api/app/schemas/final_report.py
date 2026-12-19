@@ -1,12 +1,12 @@
 """FinalReport schemas."""
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.models.enums import FinalReportStatus
+from app.models.enums import AssignmentStatus, FinalReportStatus
 
 
 class FinalReportRead(BaseModel):
@@ -27,6 +27,12 @@ class FinalReportRead(BaseModel):
     reviewed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    #: Qo'shimcha (2026-12-19): almashtirilgan oldingi variantlar — faqat admin va rahbarga;
+    #: talabaga `None`, faqat soni (`previous_files_count`)
+    previous_files: list[dict[str, Any]] | None = None
+    previous_files_count: int = 0
+    #: Biriktirish holati — «Qayta ishlashga qaytarish» tugmasini ko'rsatish uchun
+    assignment_status: AssignmentStatus | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -43,3 +49,14 @@ class FinalReportReviewRequest(BaseModel):
 
     approve: bool
     note: str | None = Field(None, max_length=2000)
+
+
+ReturnReason = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=5, max_length=1000)
+]
+
+
+class FinalReportReturnRequest(BaseModel):
+    """Tasdiqlangan hisobotni qayta ishlashga qaytarish — sabab majburiy."""
+
+    reason: ReturnReason

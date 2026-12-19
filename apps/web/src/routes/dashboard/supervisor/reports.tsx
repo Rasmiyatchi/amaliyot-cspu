@@ -4,6 +4,8 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
+import { PreviousFilesList, ReturnReportButton } from "@/components/reports/report-actions";
+import { canReturnReport } from "@/components/reports/report-rules";
 import { FinalReportStatusBadge } from "@/components/supervisor/final-report-status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -34,6 +36,7 @@ import { useDebounce } from "@/hooks/use-debounce";
 import { useAcademicYears } from "@/lib/api/academic";
 import {
   useFinalReports,
+  useReturnFinalReport,
   useReviewFinalReport,
   type FinalReport,
   type FinalReportFilters,
@@ -41,6 +44,7 @@ import {
 } from "@/lib/api/final-reports";
 import type { UUID } from "@/lib/api/types";
 import { downloadAttachment } from "@/lib/api/uploads";
+import { useAuthStore } from "@/stores/auth";
 
 const ALL_YEARS = "__all__";
 /** Backend `FinalReportReviewRequest.note` — max 2000; rad etishda sabab majburiy. */
@@ -170,6 +174,8 @@ function ReportsList({
   const { t } = useTranslation();
   const { data, isPending, error } = useFinalReports(status, filters);
   const [reviewing, setReviewing] = useState<FinalReport | null>(null);
+  const role = useAuthStore((s) => s.user?.role);
+  const returnReport = useReturnFinalReport();
 
   if (isPending) return <ListSkeleton count={3} />;
   if (error) {
@@ -229,6 +235,7 @@ function ReportsList({
                   <span className="font-medium">{t("common.note")}:</span> {r.reviewer_note}
                 </div>
               )}
+              <PreviousFilesList files={r.previous_files} />
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
@@ -243,6 +250,12 @@ function ReportsList({
                   <Button size="sm" onClick={() => setReviewing(r)}>
                     {t("adminReports.review")}
                   </Button>
+                )}
+                {canReturnReport(r, role) && (
+                  <ReturnReportButton
+                    isPending={returnReport.isPending}
+                    onReturn={(reason) => returnReport.mutateAsync({ id: r.id, reason })}
+                  />
                 )}
               </div>
             </CardContent>

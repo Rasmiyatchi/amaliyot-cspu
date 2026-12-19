@@ -6,6 +6,16 @@ import type { UUID } from "@/lib/api/types";
 
 export type FinalReportStatus = "draft" | "submitted" | "approved" | "rejected";
 
+/** Almashtirilgan oldingi variant (fayl diskda saqlanadi, hech narsa o'chirilmaydi). */
+export type ReportPreviousFile = {
+  file_attachment: Attachment;
+  title: string;
+  status: FinalReportStatus | null;
+  reviewer_note: string | null;
+  reviewed_at: string | null;
+  replaced_at: string;
+};
+
 export type FinalReport = {
   id: UUID;
   assignment_id: UUID;
@@ -24,6 +34,11 @@ export type FinalReport = {
   reviewed_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Faqat admin va rahbarga; talabaga `null` (faqat soni). Eski backend bermasligi mumkin. */
+  previous_files?: ReportPreviousFile[] | null;
+  previous_files_count?: number;
+  /** Biriktirish holati — «Qayta ishlashga qaytarish» tugmasi uchun */
+  assignment_status?: "draft" | "active" | "completed" | "cancelled" | null;
 };
 
 export type FinalReportSubmitPayload = {
@@ -111,6 +126,16 @@ export function useRevertFinalReport() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: UUID) => api.post(`v1/final-reports/${id}/revert`).json<FinalReport>(),
+    onSuccess: () => qc.invalidateQueries({ queryKey: finalReportKeys.all }),
+  });
+}
+
+/** Tasdiqlangan hisobotni sabab bilan qayta ishlashga qaytarish (rahbar / admin). */
+export function useReturnFinalReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: UUID; reason: string }) =>
+      api.post(`v1/final-reports/${id}/return`, { json: { reason } }).json<FinalReport>(),
     onSuccess: () => qc.invalidateQueries({ queryKey: finalReportKeys.all }),
   });
 }

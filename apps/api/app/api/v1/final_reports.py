@@ -6,10 +6,11 @@ from fastapi import APIRouter, Query, Request, status
 
 from app.api.deps import CurrentUser, RequirePractice, RequireSupervisorOrAdmin
 from app.db.session import SessionDep
-from app.models.enums import FinalReportStatus
+from app.models.enums import FinalReportStatus, UserRole
 from app.models.final_report import FinalReport
 from app.schemas.final_report import (
     FinalReportRead,
+    FinalReportReturnRequest,
     FinalReportReviewRequest,
     FinalReportSubmit,
 )
@@ -59,6 +60,8 @@ async def get_for_assignment(
     item = await svc.get_report_for_assignment(db, assignment_id)
     if not item:
         return None
+    if user.role == UserRole.STUDENT:
+        item = svc.for_student(item)
     return FinalReportRead.model_validate(item)
 
 
@@ -77,7 +80,7 @@ async def submit(
     item = await svc.submit_report(
         db, user, assignment_id, data.title, data.file_attachment
     )
-    return FinalReportRead.model_validate(item)
+    return FinalReportRead.model_validate(svc.for_student(item))
 
 
 @router.post(
@@ -155,6 +158,37 @@ async def revert(
         entity_type="final_report",
         entity_id=report_id,
         summary=f"Yakuniy hisobot tasdiqi bekor qilindi: {item.get('student_full_name') or '—'}",
+        request=request,
+    )
+    await db.commit()
+    return FinalReportRead.model_validate(item)
+
+
+@router.post(
+    "/{report_id}/return",
+    response_model=FinalReportRead,
+    summary="Rahbar / Admin / Super Admin: tasdiqlangan hisobotni qayta ishlashga qaytarish",
+)
+async def return_report(
+    report_id: UUID,
+    data: FinalReportReturnRequest,
+    request: Request,
+    db: SessionDep,
+    user: RequireSupervisorOrAdmin,
+) -> FinalReportRead:
+    """Holat `rejected` bo'ladi, sabab saqlanadi, talabaga xabar boradi; fayl o'chirilmaydi."""
+    item = await svc.return_report(db, user, report_id, data.reason)
+    await audit.log(
+        db,
+        actor=user,
+        action="return",
+        entity_type="final_report",
+        entity_id=report_id,
+        summary=(
+            "Yakuniy hisobot qayta ishlashga qaytarildi: "
+            f"{item.get('student_full_name') or '—'}"
+        ),
+        metadata={"reason": data.reason},
         request=request,
     )
     await db.commit()

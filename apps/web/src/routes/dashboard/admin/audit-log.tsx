@@ -87,6 +87,7 @@ const ACTION_LABEL_KEY: Record<string, string> = {
   login: "adminAuditLog.action.login",
   login_failed: "adminAuditLog.action.loginFailed",
   grade_sheet_generated: "adminAuditLog.action.gradeSheetGenerated",
+  return: "adminAuditLog.action.return",
 };
 
 const ACTION_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
@@ -110,6 +111,7 @@ const ACTION_VARIANT: Record<string, "default" | "secondary" | "destructive" | "
   login: "outline",
   login_failed: "destructive",
   grade_sheet_generated: "outline",
+  return: "secondary",
 };
 
 const ENTITY_LABEL_KEY: Record<string, string> = {
