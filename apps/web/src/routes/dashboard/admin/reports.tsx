@@ -14,6 +14,10 @@ import { toast } from "sonner";
 import { GroupSearchSelect } from "@/components/admin/assignments/group-search-select";
 import { PreviousFilesList, ReturnReportButton } from "@/components/reports/report-actions";
 import { canReturnReport } from "@/components/reports/report-rules";
+import {
+  ReportSemesterSwitch,
+  type ReportSemesterView,
+} from "@/components/reports/report-semester-switch";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -321,6 +325,8 @@ export function ReportsPage() {
   const [course, setCourse] = useState<number | undefined>(undefined);
   const [searchInput, setSearchInput] = useState("");
   const search = useDebounce(searchInput, 300);
+  const [semesterView, setSemesterView] = useState<ReportSemesterView>("all");
+  const semester = semesterView === "all" ? undefined : semesterView;
 
   const academicYears = useAcademicYears();
   const faculties = useFaculties();
@@ -333,6 +339,7 @@ export function ReportsPage() {
     group_id: groupId,
     course,
     search: search || undefined,
+    semester,
   };
 
   const [exporting, setExporting] = useState(false);
@@ -347,6 +354,7 @@ export function ReportsPage() {
         group_id: groupId,
         course,
         search: search || undefined,
+        semester,
       });
       toast.success(t("common.csvDownloaded"));
     } catch (e) {
@@ -379,6 +387,8 @@ export function ReportsPage() {
           {t("adminReports.csvExport")}
         </Button>
       </div>
+
+      <ReportSemesterSwitch value={semesterView} onChange={setSemesterView} />
 
       {/* Filtrlar (fakultet → yo'nalish → guruh) */}
       <div className="mb-4 flex flex-wrap items-center gap-2">

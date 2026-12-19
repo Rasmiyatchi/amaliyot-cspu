@@ -216,6 +216,7 @@ async def export_final_reports(
     faculty_id: UUID | None = None,
     course: int | None = Query(None, ge=1, le=5),
     search: str | None = None,
+    semester: Semester | None = None,
 ) -> Response:
     content = await svc.export_final_reports(
         db,
@@ -226,6 +227,7 @@ async def export_final_reports(
         faculty_id=_scoped_faculty(user, faculty_id),
         course=course,
         search=search,
+        semester=semester,
     )
     return _csv_response(content, "yakuniy_hisobotlar")
 

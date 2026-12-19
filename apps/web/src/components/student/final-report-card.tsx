@@ -62,7 +62,14 @@ function StatusBadge({ status }: { status: FinalReportStatus }) {
   );
 }
 
-export function FinalReportCard({ assignmentId }: { assignmentId: UUID }) {
+/** `title` — semestrli amaliyotda «Kuzgi semestr hisoboti» / «Yakuniy hisobot (bahorgi)». */
+export function FinalReportCard({
+  assignmentId,
+  title: cardTitle,
+}: {
+  assignmentId: UUID;
+  title?: string;
+}) {
   const { t } = useTranslation();
   const { data: report, isPending } = useFinalReportForAssignment(assignmentId);
   const submit = useSubmitFinalReport();
@@ -144,7 +151,7 @@ export function FinalReportCard({ assignmentId }: { assignmentId: UUID }) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <FileText className="h-4 w-4 text-primary" />
-          {t("studentFinalReportCard.title")}
+          {cardTitle ?? t("studentFinalReportCard.title")}
           {report && <StatusBadge status={report.status} />}
         </CardTitle>
       </CardHeader>

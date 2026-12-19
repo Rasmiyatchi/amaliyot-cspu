@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.models.enums import AssignmentStatus, FinalReportStatus
+from app.models.enums import AssignmentStatus, FinalReportStatus, Semester
 
 
 class FinalReportRead(BaseModel):
@@ -33,6 +33,9 @@ class FinalReportRead(BaseModel):
     previous_files_count: int = 0
     #: Biriktirish holati — «Qayta ishlashga qaytarish» tugmasini ko'rsatish uchun
     assignment_status: AssignmentStatus | None = None
+    #: Qo'shimcha (TZ 2026-12-19, B): biriktirish semestri (bo'sh bo'lsa sanadan) —
+    #: kuzgi biriktirish hisoboti «Kuzgi semestr hisoboti» deb ko'rsatiladi
+    assignment_semester: Semester | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

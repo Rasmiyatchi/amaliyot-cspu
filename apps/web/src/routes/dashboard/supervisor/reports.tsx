@@ -6,6 +6,10 @@ import { toast } from "sonner";
 
 import { PreviousFilesList, ReturnReportButton } from "@/components/reports/report-actions";
 import { canReturnReport } from "@/components/reports/report-rules";
+import {
+  ReportSemesterSwitch,
+  type ReportSemesterView,
+} from "@/components/reports/report-semester-switch";
 import { FinalReportStatusBadge } from "@/components/supervisor/final-report-status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -277,10 +281,12 @@ export function SupervisorReportsPage() {
   const [searchInput, setSearchInput] = useState("");
   const search = useDebounce(searchInput.trim(), 300);
   const { data: academicYears } = useAcademicYears();
+  const [semesterView, setSemesterView] = useState<ReportSemesterView>("all");
 
   const filters: FinalReportFilters = {
     academic_year_id: academicYearId === ALL_YEARS ? undefined : (academicYearId as UUID),
     search: search || undefined,
+    semester: semesterView === "all" ? undefined : semesterView,
   };
 
   return (
@@ -294,6 +300,8 @@ export function SupervisorReportsPage() {
           <p className="text-sm text-muted-foreground">{t("supervisorReports.subtitle")}</p>
         </div>
       </div>
+
+      <ReportSemesterSwitch value={semesterView} onChange={setSemesterView} />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[200px] flex-1 sm:max-w-sm">

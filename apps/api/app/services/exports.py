@@ -424,6 +424,7 @@ async def export_final_reports(
     faculty_id: UUID | None = None,
     course: int | None = None,
     search: str | None = None,
+    semester: Semester | None = None,
 ) -> bytes:
     reviewer = aliased(User)
     stmt = (
@@ -468,6 +469,10 @@ async def export_final_reports(
         stmt = stmt.where(Direction.faculty_id == faculty_id)
     if course is not None:
         stmt = stmt.where(PracticeAssignment.course == course)
+    if semester is not None:
+        from app.services.semester_period import semester_filter
+
+        stmt = stmt.where(semester_filter(semester))
     if search:
         from sqlalchemy import func, or_
 

@@ -392,7 +392,15 @@ export function StudentDashboard() {
             <StudentDocumentsCard assignmentId={focus.id} />
 
             {/* Yakuniy hisobot — arxivga yo'l */}
-            <FinalReportCard assignmentId={focus.id} />
+            {/* Kuzgi biriktirish — «Kuzgi semestr hisoboti», bahorgisi — «Yakuniy hisobot (bahorgi)» */}
+            <FinalReportCard
+              assignmentId={focus.id}
+              title={
+                focus.effective_semester
+                  ? t(`reportSemester.studentTitle.${focus.effective_semester}`)
+                  : undefined
+              }
+            />
 
             {/* Yig'ma jild */}
             <ArchiveCard assignmentId={focus.id} />

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
 import type { Attachment } from "@/lib/api/uploads";
-import type { UUID } from "@/lib/api/types";
+import type { Semester, UUID } from "@/lib/api/types";
 
 export type FinalReportStatus = "draft" | "submitted" | "approved" | "rejected";
 
@@ -39,6 +39,8 @@ export type FinalReport = {
   previous_files_count?: number;
   /** Biriktirish holati — «Qayta ishlashga qaytarish» tugmasi uchun */
   assignment_status?: "draft" | "active" | "completed" | "cancelled" | null;
+  /** Biriktirish semestri: kuzgi biriktirish hisoboti — «Kuzgi semestr hisoboti» */
+  assignment_semester?: Semester | null;
 };
 
 export type FinalReportSubmitPayload = {
@@ -58,6 +60,8 @@ export type FinalReportFilters = {
   faculty_id?: UUID;
   course?: number;
   search?: string;
+  /** Kuzgi / bahorgi semestr hisobotlari (yo'q — hammasi) */
+  semester?: Semester;
 };
 
 export const finalReportKeys = {
@@ -80,6 +84,7 @@ export function useFinalReports(status?: FinalReportStatus, filters: FinalReport
       if (filters.faculty_id) p.set("faculty_id", filters.faculty_id);
       if (filters.course !== undefined) p.set("course", String(filters.course));
       if (filters.search) p.set("search", filters.search);
+      if (filters.semester) p.set("semester", filters.semester);
       return api.get(`v1/final-reports?${p}`).json<FinalReport[]>();
     },
   });

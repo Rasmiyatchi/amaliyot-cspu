@@ -6,7 +6,7 @@ from fastapi import APIRouter, Query, Request, status
 
 from app.api.deps import CurrentUser, RequirePractice, RequireSupervisorOrAdmin
 from app.db.session import SessionDep
-from app.models.enums import FinalReportStatus, UserRole
+from app.models.enums import FinalReportStatus, Semester, UserRole
 from app.models.final_report import FinalReport
 from app.schemas.final_report import (
     FinalReportRead,
@@ -36,6 +36,7 @@ async def list_reports(
     faculty_id: UUID | None = None,
     course: int | None = Query(None, ge=1, le=5),
     search: str | None = None,
+    semester: Semester | None = None,
 ) -> list[FinalReportRead]:
     """Amaliyot rahbari (supervisor) va Adminlar: barcha hisobotlar (default: ko'rib chiqish kutayotganlar)."""
     items = await svc.list_reports(
@@ -48,6 +49,7 @@ async def list_reports(
         faculty_id=effective_faculty_id(user, faculty_id),
         course=course,
         search=search,
+        semester=semester,
     )
     return [FinalReportRead.model_validate(i) for i in items]
 

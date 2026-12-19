@@ -10,12 +10,19 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.academic import Group
-from app.models.enums import AssignmentStatus, FinalReportStatus, NotificationType, UserRole
+from app.models.enums import (
+    AssignmentStatus,
+    FinalReportStatus,
+    NotificationType,
+    Semester,
+    UserRole,
+)
 from app.models.final_report import FinalReport
 from app.models.practice_assignment import PracticeAssignment
 from app.models.practice_type import PracticeType
 from app.models.student import Student
 from app.models.user import User
+from app.services.semester_period import effective_semester, semester_filter
 from app.services.uploads import clean_client_attachments, is_owned_by, uploads_path
 
 
@@ -29,6 +36,7 @@ def _row_to_dict(
     final_grade: int | None = None,
     credit_earned: bool | None = None,
     assignment_status: AssignmentStatus | None = None,
+    assignment_semester: Semester | None = None,
 ) -> dict[str, Any]:
     history = _history(fr)
     return {
@@ -52,6 +60,7 @@ def _row_to_dict(
         "previous_files": history,
         "previous_files_count": len(history),
         "assignment_status": assignment_status,
+        "assignment_semester": assignment_semester,
     }
 
 
@@ -93,12 +102,14 @@ async def _hydrate(db: AsyncSession, fr: FinalReport) -> dict[str, Any]:
     final_grade: int | None = None
     credit_earned: bool | None = None
     assignment_status: AssignmentStatus | None = None
+    assignment_semester: Semester | None = None
 
     asn = await db.get(PracticeAssignment, fr.assignment_id)
     if asn:
         final_grade = asn.final_grade
         credit_earned = asn.credit_earned
         assignment_status = asn.status
+        assignment_semester = effective_semester(asn.semester, asn.start_date, asn.end_date)
         student = await db.get(Student, asn.student_id)
         if student:
             user = await db.get(User, student.user_id)
@@ -126,6 +137,7 @@ async def _hydrate(db: AsyncSession, fr: FinalReport) -> dict[str, Any]:
         final_grade=final_grade,
         credit_earned=credit_earned,
         assignment_status=assignment_status,
+        assignment_semester=assignment_semester,
     )
 
 
@@ -141,6 +153,7 @@ async def list_reports(
     faculty_id: UUID | None = None,
     course: int | None = None,
     search: str | None = None,
+    semester: Semester | None = None,
 ) -> list[dict[str, Any]]:
     """Bitta JOIN'li so'rov (ilgari har bir hisobot uchun ~5 ta alohida so'rov yuborilardi).
 
@@ -173,6 +186,9 @@ async def list_reports(
             PracticeAssignment.final_grade,
             PracticeAssignment.credit_earned,
             PracticeAssignment.status.label("assignment_status"),
+            PracticeAssignment.semester.label("asn_semester"),
+            PracticeAssignment.start_date.label("asn_start"),
+            PracticeAssignment.end_date.label("asn_end"),
             reviewer.first_name.label("rev_first"),
             reviewer.last_name.label("rev_last"),
         )
@@ -202,6 +218,9 @@ async def list_reports(
         stmt = stmt.where(Direction.faculty_id == faculty_id)
     if course is not None:
         stmt = stmt.where(PracticeAssignment.course == course)
+    if semester is not None:
+        # Kuzgi / bahorgi semestr hisobotlari (TZ 2026-12-19, B)
+        stmt = stmt.where(semester_filter(semester))
     if search:
         pattern = like_pattern(search)
         stmt = stmt.where(
@@ -227,6 +246,7 @@ async def list_reports(
             final_grade=r.final_grade,
             credit_earned=r.credit_earned,
             assignment_status=r.assignment_status,
+            assignment_semester=effective_semester(r.asn_semester, r.asn_start, r.asn_end),
         )
         for r in rows
     ]

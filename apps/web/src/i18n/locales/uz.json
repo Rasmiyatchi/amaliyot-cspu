@@ -4128,5 +4128,16 @@
   "reportHistory": {
     "title": "Oldingi variantlar ({{n}})",
     "replacedAt": "Almashtirilgan: {{date}}"
+  },
+  "reportSemester": {
+    "switch": {
+      "all": "Barcha hisobotlar",
+      "fall": "Kuzgi semestr hisobotlari",
+      "spring": "Yakuniy hisobotlar (bahorgi)"
+    },
+    "studentTitle": {
+      "fall": "Kuzgi semestr hisoboti",
+      "spring": "Yakuniy hisobot (bahorgi)"
+    }
   }
 }

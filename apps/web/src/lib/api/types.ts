@@ -324,6 +324,8 @@ export type PracticeAssignment = {
   notes: string | null;
   /** Qayta biriktirishda manba (oldingi semestr) biriktirishi */
   source_assignment_id?: UUID | null;
+  /** Semestr (ustun bo'sh bo'lsa backend sanadan aniqlaydi) — eski backend bermasligi mumkin */
+  effective_semester?: Semester | null;
   created_at: ISODateTime;
   updated_at: ISODateTime;
 };

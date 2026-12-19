@@ -4,9 +4,10 @@ from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, computed_field
 
 from app.models.enums import AssignmentStatus, Semester
+from app.services.semester_period import effective_semester
 
 
 def _clean_weekdays(v: list[int] | None) -> list[int] | None:
@@ -130,6 +131,12 @@ class PracticeAssignmentRead(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def effective_semester(self) -> Semester | None:
+        """Qo'shimcha (TZ 2026-12-19, B): `semester` bo'sh bo'lsa sanadan aniqlanadi."""
+        return effective_semester(self.semester, self.start_date, self.end_date)
 
 
 class FacetOption(BaseModel):
