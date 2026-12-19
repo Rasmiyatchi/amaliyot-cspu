@@ -10,6 +10,7 @@ import { NotFound } from "@/routes/not-found";
 import { Protected } from "@/routes/protected";
 import { RootLayout } from "@/routes/root-layout";
 import { VerifyPage } from "@/routes/verify";
+import { VerifyGradeSheetPage } from "@/routes/verify-grade-sheet";
 
 // Xato chegaralari: har bir yuqori darajadagi route va har bir layout ichida (pathless route) —
 // sahifa yiqilsa layout (sidebar) saqlanadi, react-router'ning inglizcha standart sahifasi chiqmaydi.
@@ -238,7 +239,9 @@ export const router = createBrowserRouter([
     ],
   },
 
-  // Public QR verify — auth yo'q, layout yo'q
+  // Public QR verify — auth yo'q, layout yo'q. Baholash qaydnomasi (TZ 2026-12-17, B) —
+  // shartnoma tekshiruvidan oldin (statik "q" segmenti)
+  { path: "/verify/q/:token", Component: VerifyGradeSheetPage, errorElement },
   { path: "/verify/:token", Component: VerifyPage, errorElement },
 
   // Super Admin rescue — MaintenanceGuard'siz, faqat super_admin uchun

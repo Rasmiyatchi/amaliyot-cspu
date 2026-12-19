@@ -24,6 +24,8 @@ qilib olindi, monoton bo'lishi uchun.
 """
 
 import math
+from collections.abc import Sequence
+from datetime import date
 from typing import Any
 from uuid import UUID
 
@@ -32,6 +34,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import today_uzb
+from app.db.seed_practice_types import GRADING_4_PLUS_2
 from app.models.attendance import AttendanceDay
 from app.models.enums import (
     AssignmentStatus,
@@ -70,10 +73,19 @@ def attendance_score(percent: int | None, max_points: int) -> int:
     return 0
 
 
+#: Mezonlari kiritilmagan amaliyot turi uchun (2026-12-17): prod'da "4+2 | MaxP: surdotarjimonlik
+#: faoliyati" turida `grading_rules = {}` edi — jami 0 / maksimum 0 chiqib, yakunlash 0 ball
+#: yozardi. Foydalanuvchi qarori: barcha amaliyotlar uchun bitta baholash — standart 4+2
+#: mezonlari (seed bilan bir xil). Mezoni bor turlarga ta'sir qilmaydi.
+DEFAULT_CRITERIA: tuple[dict[str, Any], ...] = tuple(GRADING_4_PLUS_2["criteria"])
+
+
 def _criteria_of(pt: PracticeType) -> list[dict[str, Any]]:
     rules = pt.grading_rules or {}
-    criteria = rules.get("criteria") or []
-    return [c for c in criteria if isinstance(c, dict) and c.get("key")]
+    criteria = [
+        c for c in (rules.get("criteria") or []) if isinstance(c, dict) and c.get("key")
+    ]
+    return criteria or [dict(c) for c in DEFAULT_CRITERIA]
 
 
 #: Universitet qoidasi: kredit uchun kamida 60% (100 ballikda 60 ball).
@@ -100,28 +112,154 @@ def is_auto(criterion: dict[str, Any]) -> bool:
     )
 
 
+#: HEMIS bahosi (TZ 2026-12-17, 3.4): (eng kam foiz, baho) — kamayish tartibida.
+#: Qaydnoma shablonidagi "Baholash shkalasi" izohi shu bilan bir xil yozilgan.
+GRADE5_SCALE: tuple[tuple[int, int], ...] = ((90, 5), (70, 4), (60, 3))
+#: 59% va undan past — 0 (foydalanuvchi qarori; "2 (qoniqarsiz)" kerak bo'lsa — shu yerda)
+FAIL_GRADE = 0
+
+
+def grade5(total: int | None, max_total: int) -> int | None:
+    """Umumiy ballni HEMIS bahosiga o'giradi: 90/70/60 % → 5/4/3, qolgani — FAIL_GRADE.
+
+    Maksimumi 100 bo'lmagan tur foizga keltiriladi; taqqoslash butun sonlarda
+    (`total * 100 >= foiz * max_total`) — yaxlitlash xatosisiz. Ball yo'q yoki maksimum 0
+    bo'lsa — None (qaydnomada "—").
+    """
+    if total is None or max_total <= 0:
+        return None
+    for min_percent, grade in GRADE5_SCALE:
+        if total * 100 >= min_percent * max_total:
+            return grade
+    return FAIL_GRADE
+
+
 async def compute_breakdown(db: AsyncSession, assignment_id: UUID) -> dict[str, Any]:
-    """Mezonlar bo'yicha ball tarkibi. Hech nima saqlamaydi — faqat hisoblaydi."""
-    asn = await db.get(PracticeAssignment, assignment_id)
-    if not asn:
+    """Mezonlar bo'yicha ball tarkibi. Hech nima saqlamaydi — faqat hisoblaydi.
+
+    Mantiq bitta joyda — `compute_breakdowns` (qaydnoma ham shundan foydalanadi).
+    """
+    result = (await compute_breakdowns(db, [assignment_id])).get(assignment_id)
+    if result is not None:
+        return result
+    if not await db.get(PracticeAssignment, assignment_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Biriktirish topilmadi: {assignment_id}")
-    pt = await db.get(PracticeType, asn.practice_type_id)
-    if not pt:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Amaliyot turi topilmadi")
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "Amaliyot turi topilmadi")
+
+
+async def compute_breakdowns(
+    db: AsyncSession, assignment_ids: Sequence[UUID]
+) -> dict[UUID, dict[str, Any]]:
+    """Bir nechta biriktirishning ball tarkibi (`compute_breakdown` bilan aynan bir xil natija).
+
+    Har biriktirish uchun alohida so'rov (N+1) o'rniga 5 ta umumiy so'rov — qaydnoma uchun.
+    Topilmagan biriktirish (yoki uning turi) natijaga kirmaydi. Hech nima saqlamaydi.
+    """
+    ids = list(dict.fromkeys(assignment_ids))
+    if not ids:
+        return {}
+    assignments = (
+        (await db.execute(select(PracticeAssignment).where(PracticeAssignment.id.in_(ids))))
+        .scalars()
+        .all()
+    )
+    if not assignments:
+        return {}
+    found = [a.id for a in assignments]
+    types = {
+        pt.id: pt
+        for pt in (
+            await db.execute(
+                select(PracticeType).where(
+                    PracticeType.id.in_({a.practice_type_id for a in assignments})
+                )
+            )
+        )
+        .scalars()
+        .all()
+    }
 
     # Davomat — faqat bugungacha (Toshkent) bo'lgan kunlar: oldindan yashil qilingan KELAJAK
     # kunlar bahoni oshirmasin; maxraj ham bugungacha.
     today = today_uzb()
-    att_rows = (
+    att: dict[UUID, dict[str, int]] = {
+        aid: {s.value: 0 for s in AttendanceDayStatus} for aid in found
+    }
+    for aid, st, cnt in (
         await db.execute(
-            select(AttendanceDay.status, func.count(AttendanceDay.id))
-            .where(AttendanceDay.assignment_id == assignment_id, AttendanceDay.date <= today)
-            .group_by(AttendanceDay.status)
+            select(
+                AttendanceDay.assignment_id, AttendanceDay.status, func.count(AttendanceDay.id)
+            )
+            .where(AttendanceDay.assignment_id.in_(found), AttendanceDay.date <= today)
+            .group_by(AttendanceDay.assignment_id, AttendanceDay.status)
         )
-    ).all()
-    att = {s.value: 0 for s in AttendanceDayStatus}
-    for s, c in att_rows:
-        att[s.value] = c
+    ).all():
+        att[aid][st.value] = cnt
+
+    # O'quv topshiriqlar ballari (category != SPIRITUAL va status == APPROVED)
+    task_earned: dict[UUID, int] = {
+        aid: int(earned)
+        for aid, earned in (
+            await db.execute(
+                select(Task.assignment_id, func.coalesce(func.sum(Task.points_earned), 0))
+                .join(TaskTemplate, TaskTemplate.id == Task.template_id)
+                .where(
+                    Task.assignment_id.in_(found),
+                    TaskTemplate.category != TaskCategory.SPIRITUAL,
+                    Task.status == TaskStatus.APPROVED,
+                )
+                .group_by(Task.assignment_id)
+            )
+        ).all()
+    }
+
+    # Ma'naviy topshiriqlar ballari (category == SPIRITUAL va status == APPROVED)
+    spiritual_earned: dict[UUID, int] = {
+        aid: int(earned)
+        for aid, earned in (
+            await db.execute(
+                select(
+                    Task.assignment_id,
+                    func.coalesce(
+                        func.sum(func.coalesce(Task.points_earned, TaskTemplate.points)), 0
+                    ),
+                )
+                .join(TaskTemplate, TaskTemplate.id == Task.template_id)
+                .where(
+                    Task.assignment_id.in_(found),
+                    TaskTemplate.category == TaskCategory.SPIRITUAL,
+                    Task.status == TaskStatus.APPROVED,
+                )
+                .group_by(Task.assignment_id)
+            )
+        ).all()
+    }
+
+    out: dict[UUID, dict[str, Any]] = {}
+    for asn in assignments:
+        pt = types.get(asn.practice_type_id)
+        if pt is None:
+            continue
+        out[asn.id] = _breakdown(
+            asn,
+            pt,
+            att[asn.id],
+            task_earned.get(asn.id, 0),
+            spiritual_earned.get(asn.id, 0),
+            today,
+        )
+    return out
+
+
+def _breakdown(
+    asn: PracticeAssignment,
+    pt: PracticeType,
+    att: dict[str, int],
+    task_earned: int,
+    spiritual_earned: int,
+    today: date,
+) -> dict[str, Any]:
+    """Bitta biriktirishning ball tarkibi — so'rovlar natijasidan (sof funksiya)."""
     att_percent = compute_percent(
         green=att["green"],
         record_total=sum(att.values()),
@@ -130,42 +268,6 @@ async def compute_breakdown(db: AsyncSession, assignment_id: UUID) -> dict[str, 
         weekdays=asn.required_weekdays,
         upto=today,
     )
-
-    # O'quv topshiriqlar ballari (category != SPIRITUAL va status == APPROVED)
-    academic_task_row = (
-        await db.execute(
-            select(
-                func.coalesce(func.sum(Task.points_earned), 0),
-                func.coalesce(func.sum(TaskTemplate.points), 0),
-            )
-            .join(TaskTemplate, TaskTemplate.id == Task.template_id)
-            .where(
-                Task.assignment_id == assignment_id,
-                TaskTemplate.category != TaskCategory.SPIRITUAL,
-                Task.status == TaskStatus.APPROVED,
-            )
-        )
-    ).first()
-    task_earned = int(academic_task_row[0]) if academic_task_row else 0
-
-    # Ma'naviy topshiriqlar ballari (category == SPIRITUAL va status == APPROVED)
-    spiritual_task_row = (
-        await db.execute(
-            select(
-                func.coalesce(
-                    func.sum(func.coalesce(Task.points_earned, TaskTemplate.points)),
-                    0,
-                )
-            )
-            .join(TaskTemplate, TaskTemplate.id == Task.template_id)
-            .where(
-                Task.assignment_id == assignment_id,
-                TaskTemplate.category == TaskCategory.SPIRITUAL,
-                Task.status == TaskStatus.APPROVED,
-            )
-        )
-    ).first()
-    spiritual_earned = int(spiritual_task_row[0]) if spiritual_task_row else 0
 
     manual = asn.criteria_scores or {}
     out: list[dict[str, Any]] = []
@@ -185,7 +287,8 @@ async def compute_breakdown(db: AsyncSession, assignment_id: UUID) -> dict[str, 
                 f"{att_percent}% davomat" if att_percent is not None else "Davomat ma'lumoti yo'q"
             )
         elif key in TASK_CRITERION_KEYS:
-            # Topshiriqlardan to'plangan ballarning aniq yig'indisi (max: cmax) — proportsiya ishlatilmaydi
+            # Topshiriqlardan to'plangan ballarning aniq yig'indisi (max: cmax) —
+            # proportsiya ishlatilmaydi
             entry["score"] = min(task_earned, cmax)
             entry["detail"] = f"O'quv topshiriqlari: {task_earned}/{cmax} ball"
         elif key in EVENT_CRITERION_KEYS:
@@ -207,7 +310,7 @@ async def compute_breakdown(db: AsyncSession, assignment_id: UUID) -> dict[str, 
     min_total = _min_total(pt, max_total)
 
     return {
-        "assignment_id": str(assignment_id),
+        "assignment_id": str(asn.id),
         "practice_type_name": pt.name,
         "criteria": out,
         "total": total,
@@ -221,6 +324,75 @@ async def compute_breakdown(db: AsyncSession, assignment_id: UUID) -> dict[str, 
         "credit_earned": asn.credit_earned,
         "status": asn.status.value,
     }
+
+
+# ─── Baholash qaydnomasi ustunlari (TZ 2026-12-17, 3.2–3.4) ─────────────
+
+#: Qaydnoma ball ustunlari: davomat · topshiriqlar · hisobot
+QAYDNOMA_COLUMNS: tuple[str, ...] = ("attendance", "tasks", "report")
+
+#: Ball hisoblab bo'lmaganda (biriktirish yoki turi topilmadi) — hamma ustun "—"
+EMPTY_QAYDNOMA_SCORES: dict[str, Any] = {
+    **{f"{col}_{part}": None for col in QAYDNOMA_COLUMNS for part in ("score", "max")},
+    "total": None,
+    "total_max": None,
+    "total_mismatch": False,
+    "grade5": None,
+}
+
+
+def qaydnoma_column(criterion: dict[str, Any]) -> str:
+    """Mezon qaysi ustunga tushadi: `grader == "system"` — davomat; topshiriq va tadbir
+    mezonlari — topshiriqlar; qolgani (qo'lda qo'yiladigan) — hisobot.
+    `compute_breakdown` dagi tartib bilan bir xil."""
+    if criterion.get("grader") == "system":
+        return "attendance"
+    key = str(criterion.get("key", ""))
+    if key in TASK_CRITERION_KEYS or key in EVENT_CRITERION_KEYS:
+        return "tasks"
+    return "report"
+
+
+def qaydnoma_scores(breakdown: dict[str, Any]) -> dict[str, Any]:
+    """`compute_breakdown` natijasidan qaydnoma ballari — QAYTA HISOBLAMAYDI, faqat yig'adi.
+
+    - `<ustun>_score` / `<ustun>_max` — ustundagi mezonlar yig'indisi; birorta mezon
+      baholanmagan bo'lsa ball None ("—").
+    - `total` — yakunlangan bo'lsa `final_grade`; yakunlanmagan, lekin barcha mezonlar
+      baholangan bo'lsa hisoblangan jami; aks holda None.
+    - `total_mismatch` — yakunlangandan keyin ballar o'zgargan (qayta yakunlash kerak).
+    - `grade5` — HEMIS bahosi (`grade5`).
+    """
+    out: dict[str, Any] = {}
+    for col in QAYDNOMA_COLUMNS:
+        items = [c for c in breakdown["criteria"] if qaydnoma_column(c) == col]
+        out[f"{col}_max"] = sum(int(c["max"]) for c in items) if items else None
+        out[f"{col}_score"] = (
+            None
+            if not items or any(c["score"] is None for c in items)
+            else sum(int(c["score"]) for c in items)
+        )
+
+    max_total = int(breakdown["max_total"])
+    missing = bool(breakdown["missing_criteria"])
+    final = breakdown.get("final_grade")
+    total: int | None
+    if final is not None:
+        total = int(final)
+        mismatch = missing or int(breakdown["total"]) != total
+    elif not missing:
+        total = int(breakdown["total"])
+        mismatch = False
+    else:
+        total = None
+        mismatch = False
+    out.update(
+        total=total,
+        total_max=max_total or None,
+        total_mismatch=mismatch,
+        grade5=grade5(total, max_total),
+    )
+    return out
 
 
 async def authorize(db: AsyncSession, assignment_id: UUID, user: User) -> PracticeAssignment:

@@ -29,7 +29,8 @@ export async function downloadSupervisorReport(
 /**
  * Amaliyot rahbarining baholash qaydnomasi (PDF, 2026-11-27): ekrandagi o'quv yili / semestr
  * bo'yicha BARCHA o'z talabalari (baholanmagan — "—") yoki `assignment_id` bilan bitta talaba.
- * Pastda bo'lim boshlig'i va amaliyot rahbari imzo joylari.
+ * TZ 2026-12-17: davomat / topshiriqlar / hisobot ballari, umumiy ball, HEMIS bahosi; pastda
+ * amaliyot rahbari va fakultet dekani imzo joylari. Fayl nomi serverdan (Content-Disposition).
  */
 export async function downloadSupervisorQaydnoma(
   filters: SupervisorReportFilters & { assignment_id?: UUID } = {},
@@ -41,7 +42,7 @@ export async function downloadSupervisorQaydnoma(
   const qs = p.toString();
   await downloadFile(
     `/api/v1/supervisors/me/qaydnoma.pdf${qs ? `?${qs}` : ""}`,
-    "qaydnoma.pdf",
+    "baholash_qaydnomasi.pdf",
     i18n.t("supervisorStudents.qaydnoma.failed"),
   );
 }

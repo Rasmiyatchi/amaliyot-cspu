@@ -1006,6 +1006,35 @@ export type ContractVerifyResponse = {
   scan_url?: string | null;
 };
 
+// ─── Baholash qaydnomasi — ommaviy QR tekshiruvi (TZ 2026-12-17, B) ─────
+/** Qaydnoma qatori: talaba faqat «Familiya I.», ichki ID'larsiz. Ball yo'q — null («—»). */
+export type GradeSheetVerifyRow = {
+  student: string;
+  group: string | null;
+  practice: string | null;
+  attendance_score: number | null;
+  attendance_max: number | null;
+  tasks_score: number | null;
+  tasks_max: number | null;
+  report_score: number | null;
+  report_max: number | null;
+  total: number | null;
+  total_max: number | null;
+  /** Baho yakunlangandan keyin ma'lumot o'zgargan — qog'ozda umumiy ball yonida «*». */
+  total_mismatch: boolean;
+  grade5: number | null;
+};
+
+export type GradeSheetVerify = {
+  number: string;
+  created_at: ISODateTime;
+  supervisor_name: string | null;
+  academic_year: string | null;
+  semester: string | null;
+  students_count: number;
+  rows: GradeSheetVerifyRow[];
+};
+
 // ─── Practice Types ──────────────────────────────────────
 export type GradingCriterion = {
   key: string;

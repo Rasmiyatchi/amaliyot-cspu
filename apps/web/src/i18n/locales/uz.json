@@ -546,7 +546,8 @@
       "deviceReset": "Qurilmani uzdi",
       "login": "Tizimga kirdi",
       "loginFailed": "Kirish xatosi",
-      "deviceRebindAuto": "Qurilma avto qayta bog'landi"
+      "deviceRebindAuto": "Qurilma avto qayta bog'landi",
+      "gradeSheetGenerated": "Qaydnoma (QR) yaratdi"
     },
     "actionColumn": "Amal",
     "actionFilter": "Amal turi",
@@ -569,7 +570,8 @@
       "accessRestriction": "Kirish cheklovi",
       "broadcast": "Ommaviy xabar",
       "session": "Kirish (sessiya)",
-      "auditLog": "Audit jurnali"
+      "auditLog": "Audit jurnali",
+      "gradeSheet": "Baholash qaydnomasi"
     },
     "entityColumn": "Entity",
     "entityFilter": "Entity turi",
@@ -2675,7 +2677,7 @@
     "qaydnoma": {
       "title": "Qaydnoma shakllantirish",
       "graded": "Baholangan: {{graded}} / {{total}} talaba",
-      "hint": "Qaydnomada barcha talabalaringiz bo'ladi (baholanmaganlar «—»). Pastda bo'lim boshlig'i va amaliyot rahbari imzosi uchun joy.",
+      "hint": "Qaydnomada barcha talabalaringiz bo'ladi: davomat, topshiriqlar va hisobot ballari, umumiy ball va baho (5/4/3/0); baholanmaganlar «—». O'ng yuqorida QR kod va hujjat raqami — qaydnoma haqiqiyligini tekshirish uchun. Pastda amaliyot rahbari va fakultet dekani imzosi uchun joy.",
       "download": "Qaydnoma (PDF) yuklab olish",
       "single": "Shu talaba uchun qaydnoma (PDF)",
       "failed": "Qaydnomani yuklab bo'lmadi"
@@ -2950,6 +2952,33 @@
     "expiredTitle": "Shartnoma muddati tugagan",
     "expiredDesc": "Amaliyot muddati {{date}} da tugagan — shartnoma endi amal qilmaydi.",
     "revokedDesc": "Shartnoma universitet tomonidan bekor qilingan va amal qilmaydi."
+  },
+  "verifyGradeSheet": {
+    "title": "Baholash qaydnomasi tekshiruvi",
+    "valid": "Hujjat haqiqiy",
+    "validDesc": "Bu qaydnoma CHDPU amaliyot platformasida shakllantirilgan. Qog'ozdagi ballarni quyidagi jadval bilan solishtiring.",
+    "notFoundTitle": "Hujjat topilmadi",
+    "notFoundDesc": "QR kod noto'g'ri yoki bunday qaydnoma tizimda yo'q — qog'ozdagi hujjat tasdiqlanmadi.",
+    "number": "Hujjat raqami",
+    "createdAt": "Shakllantirilgan",
+    "supervisor": "Amaliyot rahbari",
+    "academicYear": "O'quv yili",
+    "semester": "Semestr",
+    "studentsCount": "Talabalar soni",
+    "rowsTitle": "Talabalar baholari",
+    "col": {
+      "student": "Talaba",
+      "group": "Guruh",
+      "practice": "Amaliyot nomi",
+      "attendance": "Davomat",
+      "tasks": "Topshiriqlar",
+      "report": "Hisobot",
+      "total": "Umumiy ball",
+      "grade": "Baho"
+    },
+    "emptyNote": "«—» — ball hali qo'yilmagan.",
+    "mismatchNote": "* Baho yakunlangandan keyin ma'lumotlar o'zgargan — bahoni qayta yakunlash kerak.",
+    "privacyNote": "Shaxsiy ma'lumotlarni himoya qilish uchun talabalar «Familiya I.» ko'rinishida ko'rsatiladi."
   },
   "inAppBrowser": {
     "title": "Siz {{app}} ichidagi brauzerdan kirmoqdasiz",

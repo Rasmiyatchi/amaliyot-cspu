@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import io
 import secrets
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-import qrcode
 from fastapi import HTTPException, status
 from loguru import logger
 from sqlalchemy import func, or_, select, text
@@ -34,6 +32,7 @@ from app.models.supervisor import Supervisor
 from app.models.user import User
 from app.schemas.practice_application import ApplicationCreate
 from app.services import contract_template as ct_svc
+from app.services import qr as qr_svc
 from app.services.search_utils import like_pattern, normalized_col
 
 _EDU_FORM_LABEL = {
@@ -42,28 +41,6 @@ _EDU_FORM_LABEL = {
     EducationForm.CORRESPONDENCE: "Sirtqi",
     EducationForm.DISTANCE: "Masofaviy",
 }
-
-
-def _qr_png(url: str) -> bytes:
-    qr = qrcode.QRCode(
-        version=1,
-        error_correction=qrcode.constants.ERROR_CORRECT_M,
-        box_size=4,
-        border=2,
-    )
-    qr.add_data(url)
-    qr.make(fit=True)
-    buf = io.BytesIO()
-    img = qr.make_image(fill_color="black", back_color="white")
-    try:
-        img.save(buf, format="PNG")
-    except (TypeError, ValueError, KeyError, AttributeError):
-        try:
-            img.save(buf)
-        except Exception:
-            if hasattr(img, "_img"):
-                img._img.save(buf, format="PNG")
-    return buf.getvalue()
 
 
 _UZ_MONTHS = (
@@ -680,7 +657,7 @@ async def preview_contract_pdf(db: AsyncSession, id_: UUID) -> bytes:
             contract_date=ctx.get("contract_date", ""),
         )
     verify_url = "https://chdpu.uz/verify/preview"
-    return ct_svc.render_docx(tpl, ctx, qr_png=_qr_png(verify_url))
+    return ct_svc.render_docx(tpl, ctx, qr_png=qr_svc.qr_png(verify_url))
 
 
 async def _generate_contract(db: AsyncSession, obj: PracticeApplication) -> None:
@@ -747,7 +724,7 @@ async def _generate_contract(db: AsyncSession, obj: PracticeApplication) -> None
         }
     else:
         # Eski docxtpl orqali shablon
-        docx_bytes = ct_svc.render_docx(tpl, ctx, qr_png=_qr_png(verify_url))
+        docx_bytes = ct_svc.render_docx(tpl, ctx, qr_png=qr_svc.qr_png(verify_url))
         import hashlib
 
         obj.document_hash = hashlib.sha256(docx_bytes).hexdigest()

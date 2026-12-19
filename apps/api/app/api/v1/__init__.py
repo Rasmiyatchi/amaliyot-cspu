@@ -17,6 +17,7 @@ from app.api.v1 import (
     documents,
     exports,
     final_reports,
+    grade_sheets,
     grading,
     health,
     hemis,
@@ -52,6 +53,8 @@ api_router.include_router(supervisors.router)
 api_router.include_router(practice_applications.router)
 api_router.include_router(practice_assignments.router)
 api_router.include_router(contracts.router)
+# Qaydnoma tekshiruvi (/verify/q/{token}) shartnomanikidan OLDIN — yo'llar to'qnashmasin
+api_router.include_router(grade_sheets.public_router)
 api_router.include_router(contracts.public_router)
 api_router.include_router(contract_templates.router)
 api_router.include_router(attendance.router)

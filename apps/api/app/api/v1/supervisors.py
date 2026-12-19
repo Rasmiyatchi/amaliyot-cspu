@@ -17,7 +17,7 @@ from fastapi import (
 from loguru import logger
 
 from app.api.deps import RequireAdmin, RequireSupervisor, RequireSupervisors
-from app.core.config import settings
+from app.core.clock import UZB_TZ
 from app.db.session import SessionDep
 from app.models.enums import Semester, UserRole
 from app.schemas.common import CredentialsUpdate, Paginated
@@ -31,7 +31,10 @@ from app.schemas.supervisor import (
 )
 from app.schemas.supervisor_import import SupervisorImportResponse
 from app.services import audit_log as audit
+from app.services import grade_sheet as grade_sheet_svc
+from app.services import grading as grading_svc
 from app.services import pdf as pdf_svc
+from app.services import qr as qr_svc
 from app.services import records as records_svc
 from app.services import supervisor as svc
 from app.services import supervisor_import as import_svc
@@ -161,14 +164,17 @@ async def my_report_pdf(
     summary="Amaliyot rahbari: baholash qaydnomasi PDF (barcha o'z talabalari yoki bittasi)",
 )
 async def my_qaydnoma_pdf(
+    request: Request,
     db: SessionDep,
     user: RequireSupervisor,
     academic_year_id: str | None = Query(None, description="UUID yoki 'all'"),
     semester: Semester | None = None,
     assignment_id: UUID | None = Query(None, description="Faqat shu talaba (biriktirish)"),
 ) -> Response:
-    """Admin "Baholash qaydnomasi" bilan bir xil shablon: talabalar va baholari (baholanmagan
-    — "—"), pastda bo'lim boshlig'i va amaliyot rahbari imzo joylari."""
+    """Baholash qaydnomasi (TZ 2026-12-17) — admin qaydnomasidan alohida shablon: davomat,
+    topshiriqlar, hisobot ballari, umumiy ball va HEMIS bahosi (baholash sahifasidagi bilan bir
+    xil); pastda amaliyot rahbari va fakultet dekani imzo joylari. O'ng yuqorida QR kod va
+    hujjat raqami: bir xil mazmunni qayta yuklab olish o'sha raqamni beradi."""
     rows = await records_svc.supervisor_qaydnoma_rows(
         db,
         user,
@@ -178,21 +184,53 @@ async def my_qaydnoma_pdf(
     )
     if assignment_id and not rows:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Biriktirish topilmadi")
+    supervisor_name = f"{user.last_name} {user.first_name}".strip()
+    year_name = await records_svc.qaydnoma_year_name(
+        db, academic_year_id=academic_year_id, assignment_id=assignment_id
+    )
+    sem_label = records_svc.semester_label(semester)
+    sheet = await grade_sheet_svc.issue(
+        db,
+        user=user,
+        rows=rows,
+        supervisor_name=supervisor_name,
+        academic_year=year_name,
+        semester=sem_label,
+        filters={
+            "academic_year_id": academic_year_id,
+            "semester": semester.value if semester else None,
+            "assignment_id": str(assignment_id) if assignment_id else None,
+        },
+        request=request,
+    )
+    if sheet is not None:
+        # PDF chizishdan oldin: rahbar bo'yicha qulf va ulanish tez bo'shasin
+        await db.commit()
+    now = datetime.now(UZB_TZ)
+    # Qayta yuklab olingan nusxa ham hujjat yaratilgan sanani ko'rsatadi — tekshiruv
+    # sahifasidagi sana bilan bir xil
+    formed_at = sheet.created_at.astimezone(UZB_TZ) if sheet is not None else now
     pdf_bytes = await asyncio.to_thread(
-        pdf_svc.render_records_pdf,
+        pdf_svc.render_supervisor_qaydnoma_pdf,
         {
             "rows": rows,
-            "app_name": settings.APP_NAME,
-            "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-            "head_of_practice_name": settings.PRACTICE_DEPT_HEAD_NAME,
-            "supervisor_name": f"{user.last_name} {user.first_name}".strip(),
+            "col_max": records_svc.qaydnoma_column_max(rows),
+            "supervisor_name": supervisor_name,
+            "academic_year_name": year_name,
+            "semester_label": sem_label,
+            "generated_at": formed_at.strftime("%d.%m.%Y %H:%M"),
+            "fail_grade": grading_svc.FAIL_GRADE,
+            "qr_data_uri": (
+                qr_svc.qr_base64(grade_sheet_svc.verify_url(sheet.token)) if sheet else None
+            ),
+            "doc_number": sheet.number if sheet is not None else None,
         },
     )
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"baholash_qaydnomasi_{now:%Y%m%d_%H%M}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="qaydnoma_{ts}.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

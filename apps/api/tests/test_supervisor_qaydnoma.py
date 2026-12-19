@@ -1,7 +1,8 @@
 """Amaliyot rahbari qaydnomasi (2026-11-27): "Talabalarim" → "Qaydnoma shakllantirish".
 
-Qaydnomada rahbarning BARCHA talabalari (baholanmaganlar "—"), pastda bo'lim boshlig'i va
-amaliyot rahbari imzo joylari. Admin qaydnomasi (list_records standart chaqiruvi) o'zgarmaydi.
+Qaydnomada rahbarning BARCHA talabalari (baholanmaganlar "—"). Admin qaydnomasi (list_records
+standart chaqiruvi va records_sheet.html) o'zgarmaydi. Rahbar qaydnomasining yangi ko'rinishi
+(TZ 2026-12-17: ballar, baho, dekan imzosi) — tests/test_baholash_qaydnomasi.py.
 DB talab qilinmaydi.
 """
 
@@ -118,7 +119,9 @@ class TestSupervisorRows:
         db = _Db([_Result([sid]), _Result(value=year)])
         user = SimpleNamespace(id=uuid4())
         out = asyncio.run(records_svc.supervisor_qaydnoma_rows(db, user))  # type: ignore[arg-type]
-        assert out == [{"student_name": "A"}]
+        # Qatorlar qaytadi; biriktirishsiz qatorda ballar "—" (TZ 2026-12-17)
+        assert [r["student_name"] for r in out] == ["A"]
+        assert out[0]["total"] is None and out[0]["grade5"] is None
         assert calls == [
             {
                 "academic_year_id": year,
@@ -172,25 +175,47 @@ class TestEndpoint:
             env["kw"] = kw
             return env["rows"]
 
+        async def year_name(db: Any, **kw: Any) -> None:
+            return None
+
+        async def issue(db: Any, **kw: Any) -> None:
+            # QR / hujjat raqami — tests/test_baholash_qaydnomasi.py (B bosqichi)
+            return None
+
         def render(ctx: dict[str, Any]) -> bytes:
             env["ctx"] = ctx
             return b"%PDF-1.7"
 
         monkeypatch.setattr(records_svc, "supervisor_qaydnoma_rows", rows)
-        monkeypatch.setattr(sup_api.pdf_svc, "render_records_pdf", render)
+        monkeypatch.setattr(records_svc, "qaydnoma_year_name", year_name)
+        monkeypatch.setattr(sup_api.grade_sheet_svc, "issue", issue)
+        monkeypatch.setattr(sup_api.pdf_svc, "render_supervisor_qaydnoma_pdf", render)
         return env
 
     def _user(self) -> Any:
         return SimpleNamespace(id=uuid4(), first_name="Odiljon", last_name="Sirojiddinov")
 
+    def _call(self, year: str | None, sem: Semester | None, aid: Any) -> Any:
+        return asyncio.run(
+            sup_api.my_qaydnoma_pdf(
+                request=None,  # type: ignore[arg-type]
+                db=None,  # type: ignore[arg-type]
+                user=self._user(),
+                academic_year_id=year,
+                semester=sem,
+                assignment_id=aid,
+            )
+        )
+
     def test_pdf_imzo_bilan(self, env: dict[str, Any]) -> None:
         env["rows"] = [{"student_name": "A"}]
-        resp = asyncio.run(sup_api.my_qaydnoma_pdf(None, self._user(), "all", Semester.FALL, None))  # type: ignore[arg-type]
+        resp = self._call("all", Semester.FALL, None)
         assert resp.body == b"%PDF-1.7"
         assert resp.media_type == "application/pdf"
-        assert 'filename="qaydnoma_' in resp.headers["content-disposition"]
+        assert 'filename="baholash_qaydnomasi_' in resp.headers["content-disposition"]
         assert env["ctx"]["supervisor_name"] == "Sirojiddinov Odiljon"
-        assert env["ctx"]["head_of_practice_name"]
+        # TZ 2026-12-17: bo'lim boshlig'i bloki rahbar qaydnomasidan olib tashlandi
+        assert "head_of_practice_name" not in env["ctx"]
         assert env["kw"] == {
             "academic_year_id": "all",
             "semester": Semester.FALL,
@@ -198,12 +223,12 @@ class TestEndpoint:
         }
 
     def test_bosh_royxat_ham_pdf(self, env: dict[str, Any]) -> None:
-        resp = asyncio.run(sup_api.my_qaydnoma_pdf(None, self._user(), None, None, None))  # type: ignore[arg-type]
+        resp = self._call(None, None, None)
         assert resp.status_code == 200 and env["ctx"]["rows"] == []
 
     def test_begona_talaba_404(self, env: dict[str, Any]) -> None:
         with pytest.raises(HTTPException) as e:
-            asyncio.run(sup_api.my_qaydnoma_pdf(None, self._user(), None, None, uuid4()))  # type: ignore[arg-type]
+            self._call(None, None, uuid4())
         assert e.value.status_code == 404
         assert env["ctx"] is None
 

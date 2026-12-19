@@ -31,10 +31,18 @@ from app.models.student import Student
 from app.models.supervisor import Supervisor
 from app.models.task import Task, TaskTemplate
 from app.models.user import User
+from app.services import grading
 from app.services.attendance_stats import compute_percent
 from app.services.search_utils import like_pattern, normalized_col
 
 _SEMESTER_LABEL = {"fall": "Kuzgi", "spring": "Bahorgi"}
+
+#: Rahbar qaydnomasida maksimumi ko'rsatiladigan ustunlar (TZ 2026-12-17, 3.2)
+QAYDNOMA_MAX_COLUMNS: tuple[str, ...] = (*grading.QAYDNOMA_COLUMNS, "total")
+
+
+def semester_label(semester: Semester | None) -> str | None:
+    return _SEMESTER_LABEL.get(semester.value) if semester else None
 
 
 async def list_records(
@@ -236,6 +244,9 @@ async def supervisor_qaydnoma_rows(
     baholangan va baholanmagan (bahosi "—"). "Talabalarim" sahifasi bilan bir xil doira:
     o'quv yili berilmasa faol yil, `"all"` — barcha yillar; bekor qilingan va arxivlangan
     biriktirishlar kirmaydi (admin qaydnomasi qoidasi). `assignment_id` — bitta talaba.
+
+    TZ 2026-12-17 (3.2–3.4): har qatorda davomat / topshiriqlar / hisobot ballari, umumiy ball
+    va HEMIS bahosi — baholash sahifasidagi bilan aynan bir xil (`grading.compute_breakdowns`).
     """
     from fastapi import HTTPException, status
 
@@ -265,13 +276,71 @@ async def supervisor_qaydnoma_rows(
             )
         ).scalar_one_or_none()
 
-    return await list_records(
+    rows = await list_records(
         db,
         academic_year_id=year_uuid,
         supervisor_ids=supervisor_ids,
         semester=semester,
         assignment_id=assignment_id,
     )
+    return await _with_grades(db, rows)
+
+
+async def _with_grades(db: AsyncSession, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Qatorlarga qaydnoma ballari — `records.py` da qayta hisoblanmaydi, baholash mantig'idan
+    olinadi (bitta ommaviy hisob, N+1 so'rovsiz)."""
+    ids = [r["assignment_id"] for r in rows if r.get("assignment_id")]
+    breakdowns = await grading.compute_breakdowns(db, ids) if ids else {}
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        aid = r.get("assignment_id")
+        breakdown = breakdowns.get(aid) if aid is not None else None
+        scores = (
+            grading.qaydnoma_scores(breakdown)
+            if breakdown
+            else dict(grading.EMPTY_QAYDNOMA_SCORES)
+        )
+        out.append({**r, **scores})
+    return out
+
+
+def qaydnoma_column_max(rows: list[dict[str, Any]]) -> dict[str, int | None]:
+    """Har ustun maksimumi: barcha qatorlarda bir xil bo'lsa — shu son (sarlavha ostida
+    "maks. N", katakda faqat ball); turli amaliyot turlari aralash bo'lsa — None (katakda
+    "ball/maks")."""
+    out: dict[str, int | None] = {}
+    for col in QAYDNOMA_MAX_COLUMNS:
+        values = {r.get(f"{col}_max") for r in rows}
+        out[col] = values.pop() if len(values) == 1 else None
+    return out
+
+
+async def qaydnoma_year_name(
+    db: AsyncSession, *, academic_year_id: str | None, assignment_id: UUID | None
+) -> str | None:
+    """Qaydnoma sarlavhasidagi o'quv yili (TZ 3.5): berilgan yil; berilmasa — faol yil;
+    `"all"` — yozilmaydi. Bitta talaba (`assignment_id`) so'ralganda yil filtri qo'llanmaydi —
+    shu biriktirishning o'z o'quv yili yoziladi."""
+    from app.models.academic import AcademicYear
+
+    if (academic_year_id or "").lower() == "all":
+        return None
+    if academic_year_id:
+        try:
+            year_uuid = UUID(academic_year_id)
+        except ValueError:
+            return None
+        stmt = select(AcademicYear.name).where(AcademicYear.id == year_uuid)
+    elif assignment_id is not None:
+        stmt = (
+            select(AcademicYear.name)
+            .join(PracticeAssignment, PracticeAssignment.academic_year_id == AcademicYear.id)
+            .where(PracticeAssignment.id == assignment_id)
+        )
+    else:
+        stmt = select(AcademicYear.name).where(AcademicYear.is_active.is_(True)).limit(1)
+    name: str | None = (await db.execute(stmt)).scalar_one_or_none()
+    return name
 
 
 async def set_record_archive_status(

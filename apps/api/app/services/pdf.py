@@ -1,10 +1,7 @@
 """PDF generation — WeasyPrint + Jinja2 + QR kod."""
 
-import base64
-from io import BytesIO
 from pathlib import Path
 
-import qrcode
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from loguru import logger
 from weasyprint import HTML
@@ -13,6 +10,7 @@ from app.core.config import settings
 from app.models.contract import Contract
 from app.models.enums import ContractTemplate
 from app.models.organization import Organization
+from app.services import qr as qr_svc
 
 TEMPLATES_DIR = Path(__file__).parent.parent / "templates"
 STORAGE_DIR = Path(__file__).parent.parent.parent / "storage" / "contracts"
@@ -36,28 +34,8 @@ _TEMPLATE_FILES: dict[ContractTemplate, str] = {
 
 
 def _generate_qr_data_uri(url: str) -> str:
-    """QR kod PNG — base64 data URI qaytaradi."""
-    qr = qrcode.QRCode(
-        version=1,
-        error_correction=qrcode.constants.ERROR_CORRECT_M,
-        box_size=4,
-        border=2,
-    )
-    qr.add_data(url)
-    qr.make(fit=True)
-    img = qr.make_image(fill_color="black", back_color="white")
-
-    buf = BytesIO()
-    try:
-        img.save(buf, format="PNG")
-    except (TypeError, ValueError, KeyError, AttributeError):
-        try:
-            img.save(buf)
-        except Exception:
-            if hasattr(img, "_img"):
-                img._img.save(buf, format="PNG")
-    buf.seek(0)
-    return base64.b64encode(buf.read()).decode("ascii")
+    """QR kod PNG'ining base64 matni (shablonda `data:image/png;base64,...`)."""
+    return qr_svc.qr_base64(url)
 
 
 def build_verify_url(qr_token: str) -> str:
@@ -121,6 +99,21 @@ def render_records_pdf(context: dict[str, object]) -> bytes:
     if pdf_bytes is None:
         raise RuntimeError("WeasyPrint PDF generation returned None")
     logger.info(f"Records PDF generated ({len(pdf_bytes)} bytes)")
+    return bytes(pdf_bytes)
+
+
+def render_supervisor_qaydnoma_pdf(context: dict[str, object]) -> bytes:
+    """Amaliyot rahbarining baholash qaydnomasi (TZ 2026-12-17) — admin shablonidan alohida.
+
+    Tashqi resurslar taqiqlangan (QR — data: URI); shrift tizimdan (Times New Roman /
+    Liberation Serif).
+    """
+    template = _env.get_template("reports/supervisor_qaydnoma.html")
+    html_content = template.render(**context)
+    pdf_bytes: bytes | None = HTML(string=html_content, url_fetcher=_safe_url_fetcher).write_pdf()
+    if pdf_bytes is None:
+        raise RuntimeError("WeasyPrint PDF generation returned None")
+    logger.info(f"Supervisor qaydnoma PDF generated ({len(pdf_bytes)} bytes)")
     return bytes(pdf_bytes)
 
 

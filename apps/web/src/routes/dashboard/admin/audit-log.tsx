@@ -86,6 +86,7 @@ const ACTION_LABEL_KEY: Record<string, string> = {
   device_rebind_auto: "adminAuditLog.action.deviceRebindAuto",
   login: "adminAuditLog.action.login",
   login_failed: "adminAuditLog.action.loginFailed",
+  grade_sheet_generated: "adminAuditLog.action.gradeSheetGenerated",
 };
 
 const ACTION_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
@@ -108,6 +109,7 @@ const ACTION_VARIANT: Record<string, "default" | "secondary" | "destructive" | "
   device_rebind_auto: "secondary",
   login: "outline",
   login_failed: "destructive",
+  grade_sheet_generated: "outline",
 };
 
 const ENTITY_LABEL_KEY: Record<string, string> = {
@@ -129,6 +131,7 @@ const ENTITY_LABEL_KEY: Record<string, string> = {
   broadcast: "adminAuditLog.entity.broadcast",
   session: "adminAuditLog.entity.session",
   audit_log: "adminAuditLog.entity.auditLog",
+  grade_sheet: "adminAuditLog.entity.gradeSheet",
 };
 
 const ROLE_LABEL_KEY: Record<string, string> = {

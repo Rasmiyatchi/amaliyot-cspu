@@ -37,6 +37,7 @@ from app.models.enums import (
     UserRole,
 )
 from app.models.final_report import FinalReport
+from app.models.grade_sheet import GradeSheet
 from app.models.inquiry import Inquiry, InquiryMessage
 from app.models.notification import Notification
 from app.models.organization import Organization
@@ -82,6 +83,7 @@ __all__ = [
     "FinalReport",
     "FinalReportStatus",
     "Gender",
+    "GradeSheet",
     "Group",
     "Inquiry",
     "InquiryMessage",
