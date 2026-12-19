@@ -10,8 +10,8 @@ import { Label } from "@/components/ui/label";
 import { useUpdateSystemSettings } from "@/lib/api/system-settings";
 import type { SystemSettings } from "@/lib/api/types";
 
-/** Backend `SystemSettingsUpdate.final_report_grace_days`: 0–365; standart — 7 hafta. */
-const DEFAULT_GRACE_DAYS = 49;
+/** Backend `SystemSettingsUpdate.final_report_grace_days`: 0–365; standart — 7 kun. */
+const DEFAULT_GRACE_DAYS = 7;
 const MAX_GRACE_DAYS = 365;
 
 /**
@@ -85,9 +85,7 @@ export function FinalReportDeadlineCard({ settings }: { settings: SystemSettings
               disabled={!enabled}
             />
             <span className="text-sm text-muted-foreground">
-              {valid
-                ? t("finalReportDeadline.daysUnit", { weeks: Math.round((n / 7) * 10) / 10 })
-                : null}
+              {t("finalReportDeadline.daysUnit")}
             </span>
           </div>
           {!valid && (

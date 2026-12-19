@@ -28,9 +28,9 @@ _ATTENDANCE_FIELDS = {
 
 
 #: Yakuniy hisobot topshirish muddati (2026-12-20) — `extra` ichida (migratsiyasiz):
-#: amaliyot tugagach yana N kun yangi hisobot yuklash mumkin; standart — 7 hafta
+#: amaliyot tugagach yana N kun yangi hisobot yuklash mumkin; standart — 7 kun
 FINAL_REPORT_WINDOW_KEY = "final_report_window"
-DEFAULT_FINAL_REPORT_GRACE_DAYS = 49
+DEFAULT_FINAL_REPORT_GRACE_DAYS = 7
 MAX_FINAL_REPORT_GRACE_DAYS = 365
 _FINAL_REPORT_FIELDS = {
     "final_report_deadline_enabled": "enabled",

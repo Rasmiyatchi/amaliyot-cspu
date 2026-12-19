@@ -27,7 +27,7 @@ class SystemSettingsRead(BaseModel):
     attendance_threshold: int = 60
     #: Yakuniy hisobot muddati (2026-12-20) — `extra.final_report_window` da (migratsiyasiz)
     final_report_deadline_enabled: bool = True
-    final_report_grace_days: int = 49
+    final_report_grace_days: int = 7
     extra: dict[str, Any]
     created_at: datetime
     updated_at: datetime

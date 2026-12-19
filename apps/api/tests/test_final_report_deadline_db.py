@@ -1,4 +1,4 @@
-"""Yakuniy hisobot topshirish muddati (2026-12-20): amaliyot tugagach 7 hafta (sozlanadi).
+"""Yakuniy hisobot topshirish muddati (2026-12-20): amaliyot tugagach 7 kun (sozlanadi).
 
 Sof qoida va sozlama testlari har doim ishlaydi; DB testlari faqat `TEST_DATABASE_URL` bilan:
 
@@ -50,7 +50,7 @@ def _fr(status: FinalReportStatus) -> Any:
     return SimpleNamespace(status=status)
 
 
-def _win(asn: Any, fr: Any, today: date, *, enabled: bool = True, days: int = 49) -> dict:
+def _win(asn: Any, fr: Any, today: date, *, enabled: bool = True, days: int = 7) -> dict:
     return submission_window(asn, fr, deadline_enabled=enabled, grace_days=days, today=today)
 
 
@@ -60,19 +60,19 @@ def _win(asn: Any, fr: Any, today: date, *, enabled: bool = True, days: int = 49
 def test_muddat_ichida_va_oxirgi_kun() -> None:
     w = _win(_asn(), None, date(2026, 12, 20))
     assert w["can_submit"] is True
-    assert w["deadline"] == date(2027, 2, 15)  # 28.12 + 7 hafta
-    assert w["days_left"] == 57
-    assert w["grace_days"] == 49
+    assert w["deadline"] == date(2027, 1, 4)  # 28.12 + 7 kun
+    assert w["days_left"] == 15
+    assert w["grace_days"] == 7
     # Oxirgi kun ham kiradi
-    assert _win(_asn(), None, date(2027, 2, 15))["can_submit"] is True
+    assert _win(_asn(), None, date(2027, 1, 4))["can_submit"] is True
 
 
 def test_muddat_otgach_yangi_yuklash_yoq() -> None:
-    w = _win(_asn(), None, date(2027, 2, 16))
+    w = _win(_asn(), None, date(2027, 1, 5))
     assert w["can_submit"] is False
-    assert w["reason"] == "Hisobot topshirish muddati 15.02.2027 da tugagan"
+    assert w["reason"] == "Hisobot topshirish muddati 04.01.2027 da tugagan"
     # Yuborilgan (kutilayotgan) hisobotni almashtirish ham yangi yuklash hisoblanadi
-    assert _win(_asn(), _fr(FinalReportStatus.SUBMITTED), date(2027, 2, 16))["can_submit"] is False
+    assert _win(_asn(), _fr(FinalReportStatus.SUBMITTED), date(2027, 1, 5))["can_submit"] is False
 
 
 def test_qaytarilgan_hisobot_har_doim_qayta_yuklanadi() -> None:
@@ -107,14 +107,14 @@ def test_tasdiqlangan_ozgarmaydi_va_cheklov_ochiq() -> None:
 @pytest.mark.parametrize(
     ("extra", "expected"),
     [
-        (None, (True, 49)),
-        ({}, (True, 49)),
-        ({"final_report_window": {"enabled": False}}, (False, 49)),
+        (None, (True, 7)),
+        ({}, (True, 7)),
+        ({"final_report_window": {"enabled": False}}, (False, 7)),
         ({"final_report_window": {"enabled": True, "grace_days": 14}}, (True, 14)),
-        ({"final_report_window": {"grace_days": "abc"}}, (True, 49)),
-        ({"final_report_window": {"grace_days": 9999}}, (True, 49)),
-        ({"final_report_window": {"grace_days": True}}, (True, 49)),
-        ({"final_report_window": "buzuq"}, (True, 49)),
+        ({"final_report_window": {"grace_days": "abc"}}, (True, 7)),
+        ({"final_report_window": {"grace_days": 9999}}, (True, 7)),
+        ({"final_report_window": {"grace_days": True}}, (True, 7)),
+        ({"final_report_window": "buzuq"}, (True, 7)),
     ],
 )
 def test_sozlama_standart_7_hafta(extra: Any, expected: tuple[bool, int]) -> None:
@@ -183,7 +183,7 @@ def _client(db: AsyncSession, user: User) -> httpx.AsyncClient:
 
 
 async def _ended_long_ago(db: AsyncSession) -> tuple[PracticeAssignment, User]:
-    """`_setup` dagi a42 — 60 kun oldin tugagan (7 haftalik muddat o'tgan)."""
+    """`_setup` dagi a42 — 60 kun oldin tugagan (7 kunlik muddat o'tgan)."""
     from test_baholash_qaydnomasi_db import _setup
 
     ctx = await _setup(db)
@@ -205,7 +205,7 @@ async def test_muddat_otgan_yuklash_400_qaytarilgani_201(db: AsyncSession, stora
         )
     assert window.status_code == 200
     body = window.json()
-    assert body["can_submit"] is False and body["days_left"] == -11
+    assert body["can_submit"] is False and body["days_left"] == -53
     assert late.status_code == 400
     assert "muddati" in late.json()["detail"]
 
