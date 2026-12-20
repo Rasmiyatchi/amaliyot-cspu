@@ -3616,7 +3616,8 @@
       "broadcast": "Ommaviy xabar"
     },
     "openBroadcast": "Yuborilgan xabarni ochish",
-    "broadcastLink": "Ommaviy xabar yuborish"
+    "broadcastLink": "Ommaviy xabar yuborish",
+    "openPendingWork": "Tekshirilmagan ishlarni ochish"
   },
   "restrictedScreen": {
     "title": "Sizga kirish cheklangan",
@@ -4242,6 +4243,78 @@
         "submittedPercent": "Topshirilgan",
         "approvedPercent": "Qabul qilingan",
         "filterBy": "Shu fakultet bilan filtrlash"
+      }
+    },
+    "supervisors": {
+      "title": "Rahbarlar faolligi",
+      "description": "Amaliyot rahbarlari: yuklama, tekshiruv navbati, tekshirish tezligi va oxirgi faollik",
+      "statusLabel": "Holat",
+      "status": {
+        "active": "Faol",
+        "slow": "Sust",
+        "inactive": "Nofaol"
+      },
+      "allStatuses": "Barcha holatlar",
+      "statusRule": "Faol — tekshirilmagan ishi yo'q yoki oxirgi {{active}} kunda ish tekshirgan. Sust — ish kutmoqda va {{slowFrom}}–{{inactive}} kundan beri tekshiruv yo'q. Nofaol — ish kutmoqda va {{inactiveFrom}} kun va undan ko'p tekshiruv yo'q yoki {{inactiveFrom}} kun va undan ko'p tizimga kirmagan. Kunlar oxirgi tekshiruvdan, u bo'lmasa eng eski ish kelgan kundan hisoblanadi.",
+      "cards": {
+        "supervisors": "Faol rahbarlar",
+        "with_students": "Talabasi bor",
+        "without_students": "Talabasiz",
+        "avg_load": "O'rtacha yuklama",
+        "avg_review": "O'rtacha tekshirish vaqti",
+        "avgLoadHint": "talaba — talabasi bor rahbarga",
+        "avgReviewHint": "oxirgi {{days}} kun, {{count}} ta ish"
+      },
+      "load": {
+        "title": "Yuklama taqsimoti",
+        "description": "Biriktirilgan talabalar soni bo'yicha rahbarlar. Bossangiz — jadval shu guruh bilan filtrlanadi",
+        "clear": "Yuklama: {{label}} ✕",
+        "open": "{{min}} va undan ko'p talaba",
+        "exact": "{{n}} talaba",
+        "range": "{{min}}–{{max}} talaba"
+      },
+      "duration": {
+        "hours": "{{n}} soat",
+        "days": "{{n}} kun"
+      },
+      "table": {
+        "title": "Rahbarlar ({{count}})",
+        "search": "F.I.Sh. bo'yicha qidirish",
+        "empty": "Tanlangan filtrlar bo'yicha rahbar topilmadi",
+        "name": "Rahbar",
+        "students": "Talaba / sig'im",
+        "pending": "Tekshirilmagan",
+        "oldest": "Eng eskisi (kun)",
+        "review": "O'rt. tekshirish",
+        "lastSeen": "Oxirgi kirish",
+        "attendance": "Talabalar davomati",
+        "finalReports": "Yakuniy hisobot",
+        "status": "Holat",
+        "selectPage": "Sahifadagilarni tanlash",
+        "select": "{{name}} — tanlash",
+        "nothingToRemind": "Tekshirilmagan ishi yo'q — eslatma kerak emas",
+        "pendingBreakdown": "Topshiriq: {{tasks}}, kundalik: {{journals}}, dars tahlili: {{analyses}}",
+        "daysAgo": "{{count}} kun oldin",
+        "today": "bugun",
+        "never": "Kirmagan"
+      },
+      "remind": {
+        "button": "Eslatma yuborish ({{count}})",
+        "selectLagging": "Sahifadagi sust va nofaollarni tanlash",
+        "clearSelection": "Tanlovni bekor qilish",
+        "hint": "Har bir rahbarga kuniga ko'pi bilan bitta eslatma yuboriladi",
+        "sent": "{{count}} ta rahbarga eslatma yuborildi",
+        "skipped": "Yuborilmadi: {{list}}",
+        "skip": {
+          "not_in_scope": "{{count}} ta — sizning qamrovingizda emas",
+          "no_pending": "{{count}} ta — tekshirilmagan ishi yo'q",
+          "already_today": "{{count}} ta — bugun eslatma olgan"
+        },
+        "confirmTitle": "{{count}} ta rahbarga eslatma yuboriladi",
+        "confirmText": "Har bir rahbar tizim ichida bildirishnoma oladi. Bugun eslatma olganlarga qayta yuborilmaydi.",
+        "preview": "«Sizda N ta tekshirilmagan ish bor, eng eskisi K kun kutmoqda.»",
+        "andMore": "va yana {{count}} ta",
+        "confirm": "Yuborish"
       }
     }
   }

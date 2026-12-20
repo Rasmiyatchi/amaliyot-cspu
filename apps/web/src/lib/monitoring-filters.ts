@@ -132,3 +132,9 @@ export function pendingReviewsHref(
   if (opts.to) p.set("to", opts.to);
   return `/admin/pending-reviews?${p}`;
 }
+
+/** O'rtacha tekshirish vaqti: 24 soatdan kam — soatda, aks holda kunda (1 xona). */
+export function reviewDurationParts(hours: number): { n: number; unit: "hours" | "days" } {
+  if (hours < 24) return { n: Math.round(hours * 10) / 10, unit: "hours" };
+  return { n: Math.round((hours / 24) * 10) / 10, unit: "days" };
+}

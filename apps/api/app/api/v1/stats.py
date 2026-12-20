@@ -2,16 +2,17 @@
 
 import asyncio
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
-from app.api.deps import CurrentUser, RequireMonitoring
+from app.api.deps import CurrentUser, RequireMonitoring, RequireSupervisors
 from app.api.v1.reports import XLSX_MIME, check_rate_limit, report_query
 from app.db.session import SessionDep
 from app.models.enums import Semester, UserRole
 from app.models.user import User
+from app.schemas.monitoring import SupervisorReminderRequest
 from app.services import excel_reports
 from app.services import monitoring_stats as mon
 from app.services import stats as svc
@@ -170,3 +171,59 @@ async def monitoring_tasks_excel(
     sheets = mon.tasks_sheets(data, rf.summary)
     content = await asyncio.to_thread(excel_reports.build_workbook_multi, sheets)
     return _xlsx(content, "Topshiriqlar_ijrosi")
+
+
+@router.get("/monitoring/supervisors", summary="Monitoring: rahbarlar faolligi")
+async def monitoring_supervisors(
+    db: SessionDep,
+    user: RequireMonitoring,
+    f: MonitoringQuery,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    status_key: Annotated[mon.SupervisorStatus | None, Query(alias="status")] = None,
+    load: mon.SupervisorLoad | None = None,
+    sort: mon.SupervisorSort = "status",
+    direction: Annotated[Literal["asc", "desc"], Query(alias="dir")] = "asc",
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=200)] = 25,
+) -> dict[str, Any]:
+    rf = await _monitoring_filters(db, user, f)
+    return await mon.supervisors_overview(
+        db,
+        rf,
+        q=q,
+        status=status_key,
+        load=load,
+        sort=sort,
+        descending=direction == "desc",
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/monitoring/supervisors/excel", summary="Monitoring: rahbarlar faolligi (Excel)")
+async def monitoring_supervisors_excel(
+    db: SessionDep, user: RequireMonitoring, f: MonitoringQuery
+) -> Response:
+    check_rate_limit(user.id)
+    rf = await _monitoring_filters(db, user, f)
+    data, rows = await mon.supervisors_excel_data(db, rf)
+    sheets = mon.supervisors_sheets(data, rows, rf.summary)
+    content = await asyncio.to_thread(excel_reports.build_workbook_multi, sheets)
+    return _xlsx(content, "Rahbarlar_faolligi")
+
+
+@router.post(
+    "/monitoring/supervisors/remind",
+    summary="Monitoring: rahbarlarga eslatma (faqat bildirishnoma, kuniga bir marta)",
+)
+async def monitoring_supervisors_remind(
+    db: SessionDep,
+    request: Request,
+    user: RequireSupervisors,
+    f: MonitoringQuery,
+    body: SupervisorReminderRequest,
+) -> dict[str, Any]:
+    rf = await _monitoring_filters(db, user, f)
+    return await mon.remind_supervisors(
+        db, rf, supervisor_ids=body.supervisor_ids, actor=user, request=request
+    )

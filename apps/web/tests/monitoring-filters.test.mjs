@@ -94,3 +94,11 @@ test("«Baholanmagan ishlar» havolasi monitoring qamrovida", () => {
   );
   assert.equal(chosen.searchParams.get("year"), "y2");
 });
+
+test("tekshirish vaqti soat yoki kunda", async () => {
+  const { reviewDurationParts } = await import("../src/lib/monitoring-filters.ts");
+  assert.deepEqual(reviewDurationParts(5.25), { n: 5.3, unit: "hours" });
+  assert.deepEqual(reviewDurationParts(23.9), { n: 23.9, unit: "hours" });
+  assert.deepEqual(reviewDurationParts(48), { n: 2, unit: "days" });
+  assert.deepEqual(reviewDurationParts(60), { n: 2.5, unit: "days" });
+});

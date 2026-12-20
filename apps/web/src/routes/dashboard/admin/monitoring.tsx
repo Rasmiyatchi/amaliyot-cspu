@@ -34,6 +34,7 @@ import { ActivePracticesPanel } from "@/components/admin/monitoring/active-pract
 import { AttendanceDashboardPanel } from "@/components/admin/monitoring/attendance-dashboard";
 import { DuplicateStudentsCard } from "@/components/admin/monitoring/duplicate-students-card";
 import { ExcelReportCards } from "@/components/admin/monitoring/excel-report-cards";
+import { SupervisorsActivityPanel } from "@/components/admin/monitoring/supervisors-activity-panel";
 import { TasksExecutionPanel } from "@/components/admin/monitoring/tasks-execution-panel";
 import { useMonitoringFilters } from "@/components/admin/monitoring/use-monitoring-filters";
 import { StatCard } from "@/components/admin/stat-card";
@@ -600,34 +601,26 @@ export function MonitoringPage() {
 
         {/* 5. RAHBARLAR */}
         <TabsContent value="supervisors" className="m-0 space-y-4">
+          {/* Faqat tab ochilganda so'rov yuboriladi (TZ 2026-12-20 §2) */}
+          {activeTab === "supervisors" && (
+            <SupervisorsActivityPanel
+              state={monitoringFilters}
+              enabled={isSectionQueryEnabled(activeTab, "supervisors")}
+            />
+          )}
+          {/* Avvalgi ko'rinish: sig'imi to'layotgan rahbarlar (barcha faol biriktirishlar bo'yicha) */}
           <Card>
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <CardTitle className="text-base font-bold">
-                    {t("adminMonitoring.supervisors.title")}
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    {t("adminMonitoring.supervisors.description")}
-                  </CardDescription>
-                </div>
-                {can("supervisors") && (
-                  <Button asChild variant="outline" size="sm" className="text-xs">
-                    <Link to="/admin/supervisors">{t("adminMonitoring.supervisors.list")}</Link>
-                  </Button>
-                )}
-              </div>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-bold">
+                {t("adminMonitoring.supervisors.overloaded")}
+              </CardTitle>
+              <CardDescription className="text-xs">
+                {t("adminMonitoring.supervisors.total", { count: stats?.supervisors ?? 0 })}
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="text-xs text-muted-foreground">
-                {t("adminMonitoring.supervisors.total", { count: stats?.supervisors ?? 0 })}
-              </div>
-
               {supervisorAlerts.length > 0 ? (
                 <div className="space-y-2">
-                  <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
-                    {t("adminMonitoring.supervisors.overloaded")}
-                  </span>
                   {supervisorAlerts.map((sup) => (
                     <div
                       key={sup.id}

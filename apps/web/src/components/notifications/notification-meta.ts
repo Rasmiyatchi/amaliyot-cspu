@@ -110,6 +110,10 @@ export function relatedLinkFor(role: UserRole, n: Notification): RelatedLink | n
       }
       return null;
     case "supervisor":
+      // Monitoring → «Eslatma yuborish»: tekshirilmagan ishlar navbati
+      if (data.kind === "supervisor_reminder") {
+        return { to: "/supervisor/tasks", labelKey: "notificationsPage.openPendingWork" };
+      }
       return assignmentId
         ? {
             to: `/supervisor?student=${assignmentId}`,

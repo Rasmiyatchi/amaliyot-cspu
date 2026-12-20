@@ -15,22 +15,38 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import Date, DateTime, Integer, cast, func, literal, select
+from fastapi import Request
+from sqlalchemy import Date, DateTime, Integer, cast, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import CTE
 
 from app.core.clock import UZB_TZ, today_uzb
-from app.models.academic import Direction, Faculty, Group
-from app.models.enums import AssignmentStatus, JournalStatus, TaskStatus
+from app.models.academic import Department, Direction, Faculty, Group
+from app.models.attendance import AttendanceDay
+from app.models.enums import (
+    AssignmentStatus,
+    AttendanceDayStatus,
+    FinalReportStatus,
+    JournalStatus,
+    NotificationType,
+    TaskStatus,
+)
+from app.models.final_report import FinalReport
+from app.models.notification import Notification
 from app.models.practice_assignment import PracticeAssignment
+from app.models.refresh_token import RefreshToken
 from app.models.student import Student
 from app.models.supervisor import Supervisor
 from app.models.task import JournalEntry, LessonAnalysis, Task, TaskTemplate
 from app.models.user import User
+from app.services import audit_log
+from app.services import notification as notification_svc
+from app.services.attendance_stats import compute_percent
 from app.services.excel_reports import Column, ResolvedFilters, Sheet, full_name
 from app.services.pending_reviews import ACTIVE_COMPLETED_STATUSES
+from app.services.search_utils import normalize_term
 from app.services.semester_period import semester_filter
 
 #: Qamrov: faol yoki yakunlangan (bekor qilingan va qoralama kirmaydi), arxivlanmagan
@@ -546,3 +562,615 @@ def tasks_sheets(data: dict[str, Any], summary: str) -> list[Sheet]:
             filters_summary=summary,
         ),
     ]
+
+
+# ─── 3.2 Rahbarlar faolligi ───────────────────────────────────────────────────
+
+#: Rahbar holati chegaralari (kun) — TZ 3.2, faqat shu yerda
+ACTIVE_DAYS = 7
+INACTIVE_DAYS = 14
+#: «O'rtacha tekshirish vaqti» oynasi (kun)
+REVIEW_WINDOW_DAYS = 30
+#: Yuklama taqsimoti (qamrovdagi talabalar soni): (kalit, dan, gacha) — gacha None = cheksiz
+LOAD_BUCKETS: tuple[tuple[str, int, int | None], ...] = (
+    ("0", 0, 0),
+    ("1_5", 1, 5),
+    ("6_10", 6, 10),
+    ("11_15", 11, 15),
+    ("16_20", 16, 20),
+    ("20_plus", 21, None),
+)
+#: Jadval filtri: yuklama oralig'i yoki «talabasi bor» (with)
+SupervisorLoad = Literal["0", "1_5", "6_10", "11_15", "16_20", "20_plus", "with"]
+#: Faol · Sust · Nofaol
+SupervisorStatus = Literal["active", "slow", "inactive"]
+SupervisorSort = Literal[
+    "status",
+    "name",
+    "students",
+    "pending",
+    "oldest",
+    "review",
+    "last_seen",
+    "attendance",
+    "final_reports",
+]
+_STATUS_ORDER: dict[str, int] = {"inactive": 0, "slow": 1, "active": 2}
+REMINDER_KIND = "supervisor_reminder"
+REMINDER_TITLE = "Tekshirilmagan ishlar"
+
+
+def reminder_text(pending: int, oldest_days: int) -> str:
+    return f"Sizda {pending} ta tekshirilmagan ish bor, eng eskisi {oldest_days} kun kutmoqda."
+
+
+def days_since(ts: datetime | None, today: date) -> int | None:
+    """Vaqt belgisidan bugungacha (Toshkent kuni bo'yicha) o'tgan kunlar."""
+    if ts is None:
+        return None
+    return max(0, (today - ts.astimezone(UZB_TZ).date()).days)
+
+
+def supervisor_status(
+    *,
+    pending: int,
+    review_days: int | None,
+    oldest_days: int | None,
+    seen_days: int | None,
+) -> SupervisorStatus:
+    """Rahbar holati (TZ 3.2):
+
+    - navbati bo'sh yoki oxirgi `ACTIVE_DAYS` kunda tekshirgan — **Faol**;
+    - ish kutmoqda va `INACTIVE_DAYS` kundan ortiq tizimga kirmagan (yoki umuman kirmagan) —
+      **Nofaol**;
+    - aks holda «tekshiruvsiz kunlar» = min(oxirgi tekshiruvdan beri, eng eski ish kutgani) —
+      ish kelmagan kunlar rahbarga yozilmaydi: ≤7 — Faol, 8–14 — **Sust**, 15+ — Nofaol.
+    """
+    if pending == 0:
+        return "active"
+    if review_days is not None and review_days <= ACTIVE_DAYS:
+        return "active"
+    if seen_days is None or seen_days > INACTIVE_DAYS:
+        return "inactive"
+    candidates = [d for d in (review_days, oldest_days) if d is not None]
+    idle = min(candidates) if candidates else 0
+    if idle <= ACTIVE_DAYS:
+        return "active"
+    if idle <= INACTIVE_DAYS:
+        return "slow"
+    return "inactive"
+
+
+def load_bucket(students: int) -> str:
+    for key, lo, hi in LOAD_BUCKETS:
+        if students >= lo and (hi is None or students <= hi):
+            return key
+    return LOAD_BUCKETS[0][0]
+
+
+async def _supervisor_rows(
+    db: AsyncSession, rf: ResolvedFilters, today: date
+) -> list[dict[str, Any]]:
+    """Faol rahbarlar (fakultet tanlansa — shu fakultet rahbarlari va qamrovdagi talabalari
+    bor rahbarlar) va ularning qamrovdagi ko'rsatkichlari. Faqat o'qish."""
+    scope = scope_cte(rf)
+    has_sup = scope.c.supervisor_id.is_not(None)
+    stmt = (
+        select(
+            Supervisor.id,
+            Supervisor.user_id,
+            Supervisor.capacity,
+            User.last_name,
+            User.first_name,
+            User.middle_name,
+            User.last_login_at,
+            Faculty.name.label("faculty_name"),
+            Department.name.label("department_name"),
+        )
+        .join(User, User.id == Supervisor.user_id)
+        .outerjoin(Faculty, Faculty.id == Supervisor.faculty_id)
+        .outerjoin(Department, Department.id == Supervisor.department_id)
+        .where(Supervisor.is_active.is_(True), User.is_active.is_(True))
+    )
+    if rf.faculty_id is not None:
+        stmt = stmt.where(
+            or_(
+                Supervisor.faculty_id == rf.faculty_id,
+                Supervisor.id.in_(select(scope.c.supervisor_id).where(has_sup)),
+            )
+        )
+    sups = (await db.execute(stmt)).all()
+    if not sups:
+        return []
+    user_ids = [s.user_id for s in sups]
+
+    # Qamrovdagi talabalar (bir talabaning ikki semestri — bitta talaba)
+    students: dict[UUID, int] = {
+        sid: int(n)
+        for sid, n in (
+            await db.execute(
+                select(scope.c.supervisor_id, func.count(func.distinct(scope.c.student_id)))
+                .where(has_sup)
+                .group_by(scope.c.supervisor_id)
+            )
+        ).all()
+    }
+
+    # Tekshiruvni kutayotgan ishlar (biriktirish rahbari bo'yicha) va eng eskisi
+    pending: dict[UUID, dict[str, int]] = {}
+    oldest: dict[UUID, datetime] = {}
+    pending_sources: tuple[tuple[str, Any, Any, Any], ...] = (
+        (
+            "tasks",
+            Task,
+            Task.status == TaskStatus.SUBMITTED,
+            func.coalesce(Task.submitted_at, Task.updated_at),
+        ),
+        (
+            "journals",
+            JournalEntry,
+            JournalEntry.status == JournalStatus.SUBMITTED,
+            JournalEntry.updated_at,
+        ),
+        (
+            "analyses",
+            LessonAnalysis,
+            LessonAnalysis.status == JournalStatus.SUBMITTED,
+            LessonAnalysis.updated_at,
+        ),
+        (
+            "final_reports",
+            FinalReport,
+            FinalReport.status == FinalReportStatus.SUBMITTED,
+            func.coalesce(FinalReport.submitted_at, FinalReport.updated_at),
+        ),
+    )
+    for key, model, cond, ts in pending_sources:
+        rows = (
+            await db.execute(
+                select(scope.c.supervisor_id, func.count(), func.min(ts))
+                .select_from(model)
+                .join(scope, scope.c.assignment_id == model.assignment_id)
+                .where(cond, has_sup)
+                .group_by(scope.c.supervisor_id)
+            )
+        ).all()
+        for sid, n, first in rows:
+            bucket = pending.setdefault(
+                sid, {"tasks": 0, "journals": 0, "analyses": 0, "final_reports": 0}
+            )
+            bucket[key] = int(n)
+            if first is not None and (sid not in oldest or first < oldest[sid]):
+                oldest[sid] = first
+
+    # Oxirgi tekshiruv — rahbarning o'zi qamrovdagi ishni baholagan/ko'rib chiqqan vaqt
+    last_review: dict[UUID, datetime] = {}
+    review_sources: tuple[tuple[Any, Any, Any], ...] = (
+        (Task, Task.graded_by_id, Task.graded_at),
+        (JournalEntry, JournalEntry.approved_by_id, JournalEntry.approved_at),
+        (LessonAnalysis, LessonAnalysis.approved_by_id, LessonAnalysis.approved_at),
+        (FinalReport, FinalReport.reviewer_id, FinalReport.reviewed_at),
+    )
+    for model, who, when in review_sources:
+        rows = (
+            await db.execute(
+                select(who, func.max(when))
+                .select_from(model)
+                .join(scope, scope.c.assignment_id == model.assignment_id)
+                .where(who.in_(user_ids), when.is_not(None))
+                .group_by(who)
+            )
+        ).all()
+        for uid, at in rows:
+            if at is not None and (uid not in last_review or at > last_review[uid]):
+                last_review[uid] = at
+
+    # O'rtacha tekshirish vaqti — oxirgi 30 kunda baholangan topshiriqlar (yuborilgandan bahogacha)
+    since = datetime.now(UZB_TZ) - timedelta(days=REVIEW_WINDOW_DAYS)
+    review_time: dict[UUID, tuple[int, float]] = {
+        uid: (int(n), float(secs or 0))
+        for uid, n, secs in (
+            await db.execute(
+                select(
+                    Task.graded_by_id,
+                    func.count(),
+                    func.sum(func.extract("epoch", Task.graded_at - Task.submitted_at)),
+                )
+                .select_from(Task)
+                .join(scope, scope.c.assignment_id == Task.assignment_id)
+                .where(
+                    Task.graded_by_id.in_(user_ids),
+                    Task.graded_at >= since,
+                    Task.submitted_at.is_not(None),
+                    Task.graded_at >= Task.submitted_at,
+                )
+                .group_by(Task.graded_by_id)
+            )
+        ).all()
+    }
+
+    # Oxirgi kirish: parol bilan kirish yoki sessiya yangilanishi (refresh) — qaysi biri keyin
+    refreshed: dict[UUID, datetime] = {
+        uid: at
+        for uid, at in (
+            await db.execute(
+                select(RefreshToken.user_id, func.max(RefreshToken.last_used_at))
+                .where(RefreshToken.user_id.in_(user_ids))
+                .group_by(RefreshToken.user_id)
+            )
+        ).all()
+        if at is not None
+    }
+
+    # Talabalar davomati (bugungacha; yozuv yaratilmaydi) — biriktirishlar foizining o'rtachasi
+    att = (
+        select(
+            AttendanceDay.assignment_id.label("aid"),
+            func.count()
+            .filter(AttendanceDay.status == AttendanceDayStatus.GREEN, AttendanceDay.date <= today)
+            .label("green"),
+            func.count().filter(AttendanceDay.date <= today).label("records"),
+        )
+        .join(scope, scope.c.assignment_id == AttendanceDay.assignment_id)
+        .group_by(AttendanceDay.assignment_id)
+        .subquery()
+    )
+    percents: dict[UUID, list[int]] = {}
+    for r in (
+        await db.execute(
+            select(
+                scope.c.supervisor_id,
+                scope.c.start_date,
+                scope.c.end_date,
+                scope.c.required_weekdays,
+                func.coalesce(att.c.green, 0).label("green"),
+                func.coalesce(att.c.records, 0).label("records"),
+            )
+            .select_from(scope)
+            .outerjoin(att, att.c.aid == scope.c.assignment_id)
+            .where(has_sup)
+        )
+    ).all():
+        percent = compute_percent(
+            green=int(r.green),
+            record_total=int(r.records),
+            start=r.start_date,
+            end=r.end_date,
+            weekdays=r.required_weekdays,
+            upto=today,
+        )
+        if percent is not None:
+            percents.setdefault(r.supervisor_id, []).append(percent)
+
+    out: list[dict[str, Any]] = []
+    for s in sups:
+        p = pending.get(s.id, {"tasks": 0, "journals": 0, "analyses": 0, "final_reports": 0})
+        work = p["tasks"] + p["journals"] + p["analyses"]
+        total_pending = work + p["final_reports"]
+        oldest_days = days_since(oldest.get(s.id), today) if total_pending else None
+        review_at = last_review.get(s.user_id)
+        seen_at = max(
+            (t for t in (s.last_login_at, refreshed.get(s.user_id)) if t is not None),
+            default=None,
+        )
+        reviewed, secs = review_time.get(s.user_id, (0, 0.0))
+        pcts = percents.get(s.id, [])
+        row = {
+            "supervisor_id": s.id,
+            "user_id": s.user_id,
+            "full_name": full_name(s.last_name, s.first_name, s.middle_name),
+            "faculty_name": s.faculty_name,
+            "department_name": s.department_name,
+            "students": students.get(s.id, 0),
+            "capacity": s.capacity,
+            "pending": work,
+            "pending_tasks": p["tasks"],
+            "pending_journals": p["journals"],
+            "pending_analyses": p["analyses"],
+            "pending_final_reports": p["final_reports"],
+            "oldest_days": oldest_days,
+            "avg_review_hours": round(secs / reviewed / 3600, 1) if reviewed else None,
+            "reviewed_30d": reviewed,
+            "_review_seconds": secs,
+            "last_review_at": review_at,
+            "review_days": days_since(review_at, today),
+            "last_seen_at": seen_at,
+            "seen_days": days_since(seen_at, today),
+            "attendance_percent": round(sum(pcts) / len(pcts)) if pcts else None,
+        }
+        row["status"] = supervisor_status(
+            pending=total_pending,
+            review_days=row["review_days"],
+            oldest_days=oldest_days,
+            seen_days=row["seen_days"],
+        )
+        out.append(row)
+    return out
+
+
+def _sort_key(sort: SupervisorSort) -> Any:
+    def key(r: dict[str, Any]) -> Any:
+        match sort:
+            case "name":
+                return r["full_name"].lower()
+            case "students":
+                return r["students"]
+            case "pending":
+                return r["pending"] + r["pending_final_reports"]
+            case "oldest":
+                return r["oldest_days"]
+            case "review":
+                return r["avg_review_hours"]
+            case "last_seen":
+                return r["seen_days"]
+            case "attendance":
+                return r["attendance_percent"]
+            case "final_reports":
+                return r["pending_final_reports"]
+        return _STATUS_ORDER[r["status"]]
+
+    return key
+
+
+def sort_supervisors(
+    rows: list[dict[str, Any]], sort: SupervisorSort, descending: bool
+) -> list[dict[str, Any]]:
+    """Saralash: bo'sh qiymatlar har doim oxirida; tenglikda — kutayotgan ish ko'pi, keyin ism."""
+    key = _sort_key(sort)
+    base = sorted(
+        rows, key=lambda r: (-(r["pending"] + r["pending_final_reports"]), r["full_name"])
+    )
+    filled = [r for r in base if key(r) is not None]
+    empty = [r for r in base if key(r) is None]
+    return sorted(filled, key=key, reverse=descending) + empty
+
+
+def _public(row: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in row.items() if not k.startswith("_")}
+
+
+def _supervisors_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Kartalar, holatlar va yuklama taqsimoti (jadval qidiruvi/holat filtri ta'sir qilmaydi)."""
+    with_students = [r for r in rows if r["students"] > 0]
+    reviewed = sum(r["reviewed_30d"] for r in rows)
+    seconds = sum(r["_review_seconds"] for r in rows)
+    cards = {
+        "supervisors": len(rows),
+        "with_students": len(with_students),
+        "without_students": len(rows) - len(with_students),
+        "avg_load": (
+            round(sum(r["students"] for r in with_students) / len(with_students), 1)
+            if with_students
+            else None
+        ),
+        "avg_review_hours": round(seconds / reviewed / 3600, 1) if reviewed else None,
+        "reviewed_30d": reviewed,
+    }
+    statuses = dict.fromkeys(_STATUS_ORDER, 0)
+    for r in rows:
+        statuses[r["status"]] += 1
+    loads = {key: 0 for key, _, _ in LOAD_BUCKETS}
+    for r in rows:
+        loads[load_bucket(r["students"])] += 1
+    return {
+        "thresholds": {
+            "active_days": ACTIVE_DAYS,
+            "inactive_days": INACTIVE_DAYS,
+            "review_window_days": REVIEW_WINDOW_DAYS,
+        },
+        "cards": cards,
+        "statuses": statuses,
+        "load_buckets": [
+            {"key": key, "min": lo, "max": hi, "count": loads[key]} for key, lo, hi in LOAD_BUCKETS
+        ],
+    }
+
+
+async def supervisors_overview(
+    db: AsyncSession,
+    rf: ResolvedFilters,
+    *,
+    q: str | None = None,
+    status: SupervisorStatus | None = None,
+    load: SupervisorLoad | None = None,
+    sort: SupervisorSort = "status",
+    descending: bool = False,
+    page: int = 1,
+    page_size: int = 25,
+) -> dict[str, Any]:
+    today = today_uzb()
+    rows = await _supervisor_rows(db, rf, today)
+    listed = rows
+    if q and q.strip():
+        term = normalize_term(q)
+        listed = [
+            r
+            for r in listed
+            if term
+            in normalize_term(
+                " ".join(filter(None, (r["full_name"], r["faculty_name"], r["department_name"])))
+            )
+        ]
+    if status is not None:
+        listed = [r for r in listed if r["status"] == status]
+    if load == "with":
+        listed = [r for r in listed if r["students"] > 0]
+    elif load is not None:
+        listed = [r for r in listed if load_bucket(r["students"]) == load]
+    listed = sort_supervisors(listed, sort, descending)
+    start = (page - 1) * page_size
+
+    return {
+        "today": today,
+        "filters_summary": rf.summary,
+        **_supervisors_summary(rows),
+        "items": [_public(r) for r in listed[start : start + page_size]],
+        "total": len(listed),
+        "page": page,
+        "page_size": page_size,
+    }
+
+
+async def remind_supervisors(
+    db: AsyncSession,
+    rf: ResolvedFilters,
+    *,
+    supervisor_ids: list[UUID],
+    actor: User,
+    request: Request | None = None,
+) -> dict[str, Any]:
+    """«Eslatma yuborish» (TZ 3.2): faqat bildirishnoma va audit yozuvi.
+
+    Har rahbarga kuniga ko'pi bilan bitta eslatma; qamrovda yo'q, ishi yo'q yoki bugun
+    eslatma olganlar o'tkazib yuboriladi (javobda sababi bilan).
+    """
+    today = today_uzb()
+    rows = {r["supervisor_id"]: r for r in await _supervisor_rows(db, rf, today)}
+    wanted = list(dict.fromkeys(supervisor_ids))
+    user_ids = [rows[s]["user_id"] for s in wanted if s in rows]
+    day_start = datetime.combine(today, time.min, tzinfo=UZB_TZ)
+    already: set[UUID] = set()
+    if user_ids:
+        already = set(
+            (
+                await db.execute(
+                    select(Notification.user_id).where(
+                        Notification.user_id.in_(user_ids),
+                        Notification.data["kind"].astext == REMINDER_KIND,
+                        Notification.created_at >= day_start,
+                    )
+                )
+            ).scalars()
+        )
+
+    sent: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    groups: dict[tuple[int, int], list[UUID]] = {}
+    for sid in wanted:
+        row = rows.get(sid)
+        if row is None:
+            skipped.append({"supervisor_id": sid, "full_name": None, "reason": "not_in_scope"})
+            continue
+        total = row["pending"] + row["pending_final_reports"]
+        info = {"supervisor_id": sid, "full_name": row["full_name"]}
+        if total == 0:
+            skipped.append({**info, "reason": "no_pending"})
+        elif row["user_id"] in already:
+            skipped.append({**info, "reason": "already_today"})
+        else:
+            oldest_days = row["oldest_days"] or 0
+            groups.setdefault((total, oldest_days), []).append(row["user_id"])
+            sent.append({**info, "pending": total, "oldest_days": oldest_days})
+
+    for (total, oldest_days), uids in groups.items():
+        await notification_svc.create_bulk(
+            db,
+            user_ids=uids,
+            type=NotificationType.GENERIC,
+            title=REMINDER_TITLE,
+            body=reminder_text(total, oldest_days),
+            data={"kind": REMINDER_KIND, "pending": total, "oldest_days": oldest_days},
+        )
+    if sent:
+        await audit_log.log(
+            db,
+            actor=actor,
+            action=REMINDER_KIND,
+            entity_type="supervisor",
+            entity_id=sent[0]["supervisor_id"] if len(sent) == 1 else None,
+            summary=f"{len(sent)} ta rahbarga tekshirilmagan ishlar haqida eslatma yuborildi",
+            metadata={
+                "sent": [str(s["supervisor_id"]) for s in sent],
+                "skipped": [
+                    {"supervisor_id": str(s["supervisor_id"]), "reason": s["reason"]}
+                    for s in skipped
+                ],
+            },
+            request=request,
+        )
+        await db.commit()
+    return {"sent": sent, "skipped": skipped}
+
+
+def supervisors_sheets(
+    data: dict[str, Any], rows: list[dict[str, Any]], summary: str
+) -> list[Sheet]:
+    status_labels = {"active": "Faol", "slow": "Sust", "inactive": "Nofaol"}
+    cards = data["cards"]
+    summary_rows: list[list[Any]] = [
+        ["Faol rahbarlar", cards["supervisors"]],
+        ["Talabasi bor", cards["with_students"]],
+        ["Talabasiz", cards["without_students"]],
+        ["O'rtacha yuklama (talaba)", cards["avg_load"]],
+        [f"O'rtacha tekshirish vaqti, soat ({REVIEW_WINDOW_DAYS} kun)", cards["avg_review_hours"]],
+        *[[f"Holat: {status_labels[k]}", v] for k, v in data["statuses"].items()],
+        *[
+            [
+                "Yuklama: "
+                + (
+                    f"{b['min']}+"
+                    if b["max"] is None
+                    else (str(b["min"]) if b["min"] == b["max"] else f"{b['min']}–{b['max']}")
+                )
+                + " talaba",
+                b["count"],
+            ]
+            for b in data["load_buckets"]
+        ],
+    ]
+    return [
+        Sheet(
+            title="Rahbarlar faolligi — holat",
+            sheet_name="Holat",
+            columns=[Column("Ko'rsatkich"), Column("Qiymat")],
+            rows=summary_rows,
+            filters_summary=summary,
+        ),
+        Sheet(
+            title="Rahbarlar faolligi",
+            sheet_name="Rahbarlar",
+            columns=[
+                Column("Rahbar"),
+                Column("Fakultet / kafedra"),
+                Column("Talabalar"),
+                Column("Sig'im"),
+                Column("Kutayotgan ishlar"),
+                Column("Eng eski kutish, kun"),
+                Column("O'rtacha tekshirish, soat"),
+                Column("Oxirgi kirish"),
+                Column("Talabalar davomati", "0%"),
+                Column("Kutayotgan yakuniy hisobotlar"),
+                Column("Holat"),
+            ],
+            rows=[
+                [
+                    r["full_name"],
+                    " / ".join(filter(None, (r["faculty_name"], r["department_name"]))) or None,
+                    r["students"],
+                    r["capacity"],
+                    r["pending"],
+                    r["oldest_days"],
+                    r["avg_review_hours"],
+                    (
+                        r["last_seen_at"].astimezone(UZB_TZ).strftime("%d.%m.%Y")
+                        if r["last_seen_at"]
+                        else None
+                    ),
+                    r["attendance_percent"],
+                    r["pending_final_reports"],
+                    status_labels[r["status"]],
+                ]
+                for r in rows
+            ],
+            filters_summary=summary,
+            totals={2: "SUM", 4: "SUM", 9: "SUM"},
+        ),
+    ]
+
+
+async def supervisors_excel_data(
+    db: AsyncSession, rf: ResolvedFilters
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Excel uchun: kartalar + barcha rahbarlar (holati bo'yicha saralangan)."""
+    rows = await _supervisor_rows(db, rf, today_uzb())
+    return _supervisors_summary(rows), sort_supervisors(rows, "status", False)

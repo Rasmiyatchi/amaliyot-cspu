@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import i18n from "@/i18n";
 import { api, downloadFile } from "@/lib/api";
@@ -129,6 +129,128 @@ export function useMonitoringTaskItems(filters: MonitoringFilters, query: TaskIt
     queryFn: () => api.get(`v1/stats/monitoring/tasks/items?${qs}`).json<MonitoringTaskItems>(),
     enabled: !!query,
     placeholderData: (prev) => prev,
+  });
+}
+
+// ─── Rahbarlar faolligi (TZ 3.2) ─────────────────────────────────────────────
+
+export type SupervisorStatus = "active" | "slow" | "inactive";
+export type SupervisorLoad = "0" | "1_5" | "6_10" | "11_15" | "16_20" | "20_plus" | "with";
+export type SupervisorSort =
+  | "status"
+  | "name"
+  | "students"
+  | "pending"
+  | "oldest"
+  | "review"
+  | "last_seen"
+  | "attendance"
+  | "final_reports";
+
+export type MonitoringSupervisorRow = {
+  supervisor_id: UUID;
+  user_id: UUID;
+  full_name: string;
+  faculty_name: string | null;
+  department_name: string | null;
+  students: number;
+  capacity: number | null;
+  /** Topshiriq + kundalik + dars tahlili */
+  pending: number;
+  pending_tasks: number;
+  pending_journals: number;
+  pending_analyses: number;
+  pending_final_reports: number;
+  oldest_days: number | null;
+  avg_review_hours: number | null;
+  reviewed_30d: number;
+  last_review_at: ISODateTime | null;
+  review_days: number | null;
+  /** Parol bilan kirish yoki sessiya yangilanishi — qaysi biri keyin */
+  last_seen_at: ISODateTime | null;
+  seen_days: number | null;
+  attendance_percent: number | null;
+  status: SupervisorStatus;
+};
+
+export type MonitoringSupervisors = {
+  today: ISODate;
+  filters_summary: string;
+  thresholds: { active_days: number; inactive_days: number; review_window_days: number };
+  cards: {
+    supervisors: number;
+    with_students: number;
+    without_students: number;
+    avg_load: number | null;
+    avg_review_hours: number | null;
+    reviewed_30d: number;
+  };
+  statuses: Record<SupervisorStatus, number>;
+  load_buckets: {
+    key: Exclude<SupervisorLoad, "with">;
+    min: number;
+    max: number | null;
+    count: number;
+  }[];
+  items: MonitoringSupervisorRow[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
+export type SupervisorTableQuery = {
+  q?: string;
+  status?: SupervisorStatus;
+  load?: SupervisorLoad;
+  sort: SupervisorSort;
+  dir: "asc" | "desc";
+  page: number;
+  pageSize: number;
+};
+
+export function useMonitoringSupervisors(
+  filters: MonitoringFilters,
+  table: SupervisorTableQuery,
+  enabled: boolean,
+) {
+  const qs = monitoringApiParams(filters, {
+    q: table.q,
+    status: table.status,
+    load: table.load,
+    sort: table.sort,
+    dir: table.dir,
+    page: table.page,
+    page_size: table.pageSize,
+  }).toString();
+  return useQuery({
+    queryKey: monitoringKeys.section("supervisors", qs),
+    queryFn: () => api.get(`v1/stats/monitoring/supervisors?${qs}`).json<MonitoringSupervisors>(),
+    enabled,
+    refetchInterval: MONITORING_REFRESH_MS,
+    placeholderData: (prev) => prev,
+    staleTime: 60_000,
+  });
+}
+
+export type ReminderSkipReason = "not_in_scope" | "no_pending" | "already_today";
+
+export type ReminderResult = {
+  sent: { supervisor_id: UUID; full_name: string; pending: number; oldest_days: number }[];
+  skipped: { supervisor_id: UUID; full_name: string | null; reason: ReminderSkipReason }[];
+};
+
+/** «Eslatma yuborish» — faqat bildirishnoma (har rahbarga kuniga bir marta). */
+export function useRemindSupervisors(filters: MonitoringFilters) {
+  const qc = useQueryClient();
+  const qs = monitoringApiParams(filters).toString();
+  return useMutation({
+    mutationFn: (supervisorIds: UUID[]) =>
+      api
+        .post(`v1/stats/monitoring/supervisors/remind?${qs}`, {
+          json: { supervisor_ids: supervisorIds },
+        })
+        .json<ReminderResult>(),
+    onSuccess: () => qc.invalidateQueries({ queryKey: monitoringKeys.all }),
   });
 }
 
