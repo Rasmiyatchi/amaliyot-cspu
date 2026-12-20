@@ -232,7 +232,7 @@ class TestTemplate:
             "Fakultet dekani",
             "Amaliyot rahbari",
             "Baholash shkalasi: 90–100 ball — 5 (a'lo)",
-            "59 ball va undan past — 0.",
+            "59 ball va undan past — 0 (qoniqarsiz).",
             "01.09.2026 – 31.05.2027",
             "O'quv yili: 2026-2027",
             "Semestr: Kuzgi",

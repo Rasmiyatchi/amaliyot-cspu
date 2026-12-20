@@ -1,19 +1,18 @@
 """Qaydnomalar (records) endpointlari — agregatsiya + Excel + PDF."""
 
 import asyncio
-from datetime import date, datetime
+from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request, Response, status
 
 from app.api.deps import RequirePractice, RequireSuperAdmin
-from app.core.config import settings
 from app.db.session import SessionDep
 from app.models.enums import AssignmentStatus, DegreeType, EducationForm, UserRole
 from app.schemas.record import RecordRow
 from app.services import pdf as pdf_svc
 from app.services import records as svc
-from app.services.import_templates import build_records_xlsx
+from app.services.qaydnoma_excel import build_qaydnoma_xlsx
 from app.services.scoping import assert_assignment_access
 
 router = APIRouter(prefix="/records", tags=["records"])
@@ -92,7 +91,7 @@ async def list_records(
     return [RecordRow.model_validate(r) for r in rows]
 
 
-@router.get("/export.xlsx", summary="Qaydnomalarni Excel'ga yuklash")
+@router.get("/export.xlsx", summary="Baholash qaydnomasi Excel")
 async def export_xlsx(
     db: SessionDep,
     current_user: RequirePractice,
@@ -109,6 +108,8 @@ async def export_xlsx(
     is_archived: bool = Query(False),
     status: AssignmentStatus | None = None,
 ) -> Response:
+    """PDF bilan bir xil ko'rinish va ballar (2026-12-20): davomat, topshiriqlar, hisobot
+    ballari, umumiy ball va baho; pastda shkala izohi va avvalgi imzo qo'yadiganlar."""
     faculty_id = current_user.faculty_id if current_user.role == UserRole.ADMIN else None
     rows = await svc.list_records(
         db,
@@ -128,8 +129,10 @@ async def export_xlsx(
             status,
         ),
     )
+    context = await svc.admin_qaydnoma_context(db, rows, academic_year_id=academic_year_id)
+    content = await asyncio.to_thread(build_qaydnoma_xlsx, context)
     return Response(
-        content=build_records_xlsx(rows),
+        content=content,
         media_type=_XLSX_MIME,
         headers={"Content-Disposition": 'attachment; filename="qaydnomalar.xlsx"'},
     )
@@ -152,6 +155,9 @@ async def baholash_qaydnomasi(
     is_archived: bool = Query(False),
     status: AssignmentStatus | None = None,
 ) -> Response:
+    """Amaliyot rahbari qaydnomasi bilan bir xil ko'rinish (2026-12-20). Imzo bloki
+    avvalgicha (item 9): bo'lim boshlig'i sozlamadan, amaliyot rahbari — qaydnomadagi barcha
+    qatorlar yagona supervizorga tegishli bo'lsa, avtomatik."""
     faculty_id = current_user.faculty_id if current_user.role == UserRole.ADMIN else None
     rows = await svc.list_records(
         db,
@@ -171,20 +177,8 @@ async def baholash_qaydnomasi(
             status,
         ),
     )
-    # Imzo bloki (item 9): bo'lim boshlig'i sozlamadan, amaliyot rahbari —
-    # agar qaydnomadagi barcha qatorlar yagona supervizorga tegishli bo'lsa, avtomatik.
-    sup_names = {r["supervisor_name"] for r in rows if r.get("supervisor_name")}
-    signature_supervisor = next(iter(sup_names)) if len(sup_names) == 1 else None
-    pdf_bytes = await asyncio.to_thread(
-        pdf_svc.render_records_pdf,
-        {
-            "rows": rows,
-            "app_name": settings.APP_NAME,
-            "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-            "head_of_practice_name": settings.PRACTICE_DEPT_HEAD_NAME,
-            "supervisor_name": signature_supervisor,
-        },
-    )
+    context = await svc.admin_qaydnoma_context(db, rows, academic_year_id=academic_year_id)
+    pdf_bytes = await asyncio.to_thread(pdf_svc.render_records_pdf, context)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

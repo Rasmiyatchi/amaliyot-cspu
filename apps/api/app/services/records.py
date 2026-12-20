@@ -5,15 +5,16 @@ korxona, muddat, davomat %, korxona bahosi (topshiriq ballari), qaydnoma bahosi
 (yakuniy ball). Davomat va topshiriq ballari attendance/task'lardan agregatlanadi.
 """
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.clock import today_uzb
-from app.models.academic import Direction, Group
+from app.core.clock import UZB_TZ, today_uzb
+from app.core.config import settings
+from app.models.academic import AcademicYear, Direction, Group
 from app.models.area import Area
 from app.models.attendance import AttendanceDay
 from app.models.enums import (
@@ -39,6 +40,9 @@ _SEMESTER_LABEL = {"fall": "Kuzgi", "spring": "Bahorgi"}
 
 #: Rahbar qaydnomasida maksimumi ko'rsatiladigan ustunlar (TZ 2026-12-17, 3.2)
 QAYDNOMA_MAX_COLUMNS: tuple[str, ...] = (*grading.QAYDNOMA_COLUMNS, "total")
+#: Ballar bir necha so'rovda hisoblanadi: IN (...) ro'yxati bo'lagi — asyncpg parametr
+#: chegarasi (32767) dan ancha past (admin qaydnomasida minglab qator bo'lishi mumkin)
+GRADES_CHUNK = 5000
 
 
 def semester_label(semester: Semester | None) -> str | None:
@@ -250,8 +254,6 @@ async def supervisor_qaydnoma_rows(
     """
     from fastapi import HTTPException, status
 
-    from app.models.academic import AcademicYear
-
     supervisor_ids = list(
         (await db.execute(select(Supervisor.id).where(Supervisor.user_id == user.id)))
         .scalars()
@@ -283,14 +285,16 @@ async def supervisor_qaydnoma_rows(
         semester=semester,
         assignment_id=assignment_id,
     )
-    return await _with_grades(db, rows)
+    return await with_grades(db, rows)
 
 
-async def _with_grades(db: AsyncSession, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+async def with_grades(db: AsyncSession, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Qatorlarga qaydnoma ballari — `records.py` da qayta hisoblanmaydi, baholash mantig'idan
-    olinadi (bitta ommaviy hisob, N+1 so'rovsiz)."""
+    olinadi (ommaviy hisob, N+1 so'rovsiz; ko'p qatorda — `GRADES_CHUNK` lik bo'laklarda)."""
     ids = [r["assignment_id"] for r in rows if r.get("assignment_id")]
-    breakdowns = await grading.compute_breakdowns(db, ids) if ids else {}
+    breakdowns: dict[Any, dict[str, Any]] = {}
+    for start in range(0, len(ids), GRADES_CHUNK):
+        breakdowns.update(await grading.compute_breakdowns(db, ids[start : start + GRADES_CHUNK]))
     out: list[dict[str, Any]] = []
     for r in rows:
         aid = r.get("assignment_id")
@@ -315,14 +319,58 @@ def qaydnoma_column_max(rows: list[dict[str, Any]]) -> dict[str, int | None]:
     return out
 
 
+def single_value(rows: list[dict[str, Any]], key: str) -> Any:
+    """Barcha qatorlarda bir xil (bo'sh bo'lmagan) qiymat bo'lsa — o'sha, aks holda None.
+    Bo'sh qiymatli qatorlar e'tiborga olinmaydi (admin qaydnomasi imzosidagi avvalgi qoida)."""
+    values = {r.get(key) for r in rows if r.get(key)}
+    return next(iter(values)) if len(values) == 1 else None
+
+
+async def admin_qaydnoma_context(
+    db: AsyncSession, rows: list[dict[str, Any]], *, academic_year_id: UUID | None
+) -> dict[str, Any]:
+    """Admin «Qaydnomalar» bo'limining baholash qaydnomasi (PDF va Excel, 2026-12-20).
+
+    Ko'rinish va ballar amaliyot rahbari qaydnomasi bilan bir xil (`with_grades`, 90/70/60
+    shkala). Imzo qo'yadiganlar avvalgicha (foydalanuvchi qarori): talabalar amaliyoti bo'limi
+    boshlig'i (sozlamadan) va amaliyot rahbari — qaydnomadagi barcha talabalar bitta rahbarda
+    bo'lsagina ismi. Sarlavhada: shu rahbar, tanlangan o'quv yili va (hammasida bir xil
+    bo'lsa) semestr. QR kod / hujjat raqami admin qaydnomasiga qo'yilmaydi.
+    """
+    graded = await with_grades(db, rows)
+    supervisor = single_value(graded, "supervisor_name")
+    year_name: str | None = None
+    if academic_year_id is not None:
+        year_name = (
+            await db.execute(select(AcademicYear.name).where(AcademicYear.id == academic_year_id))
+        ).scalar_one_or_none()
+    semesters = {r.get("semester_label") for r in graded}
+    semester = semesters.pop() if len(semesters) == 1 else None
+
+    header_meta: list[tuple[str, str, bool]] = []
+    if supervisor:
+        header_meta.append(("Amaliyot rahbari", supervisor, True))
+    if year_name:
+        header_meta.append(("O'quv yili", year_name, False))
+    if semester:
+        header_meta.append(("Semestr", semester, False))
+    return {
+        "rows": graded,
+        "col_max": qaydnoma_column_max(graded),
+        "header_meta": header_meta,
+        "head_of_practice_name": settings.PRACTICE_DEPT_HEAD_NAME,
+        "supervisor_name": supervisor,
+        "generated_at": datetime.now(UZB_TZ).strftime("%d.%m.%Y %H:%M"),
+        "fail_grade": grading.FAIL_GRADE,
+    }
+
+
 async def qaydnoma_year_name(
     db: AsyncSession, *, academic_year_id: str | None, assignment_id: UUID | None
 ) -> str | None:
     """Qaydnoma sarlavhasidagi o'quv yili (TZ 3.5): berilgan yil; berilmasa — faol yil;
     `"all"` — yozilmaydi. Bitta talaba (`assignment_id`) so'ralganda yil filtri qo'llanmaydi —
     shu biriktirishning o'z o'quv yili yoziladi."""
-    from app.models.academic import AcademicYear
-
     if (academic_year_id or "").lower() == "all":
         return None
     if academic_year_id:

@@ -1,9 +1,9 @@
 """Amaliyot rahbari qaydnomasi (2026-11-27): "Talabalarim" → "Qaydnoma shakllantirish".
 
-Qaydnomada rahbarning BARCHA talabalari (baholanmaganlar "—"). Admin qaydnomasi (list_records
-standart chaqiruvi va records_sheet.html) o'zgarmaydi. Rahbar qaydnomasining yangi ko'rinishi
-(TZ 2026-12-17: ballar, baho, dekan imzosi) — tests/test_baholash_qaydnomasi.py.
-DB talab qilinmaydi.
+Qaydnomada rahbarning BARCHA talabalari (baholanmaganlar "—"). Admin ro'yxati (list_records
+standart chaqiruvi) o'zgarmaydi. Rahbar qaydnomasining yangi ko'rinishi (TZ 2026-12-17: ballar,
+baho, dekan imzosi) — tests/test_baholash_qaydnomasi.py; admin qaydnomasi 2026-12-20 dan shu
+ko'rinishda (imzolar avvalgicha) — tests/test_admin_qaydnoma.py. DB talab qilinmaydi.
 """
 
 import asyncio
@@ -235,6 +235,8 @@ class TestEndpoint:
 
 class TestTemplate:
     def test_barcha_talabalar_bahosiz_chiziqcha_va_imzolar(self) -> None:
+        """Admin qaydnomasi (2026-12-20 dan yangi ko'rinish): baholangan va baholanmagan
+        talabalar, imzo qo'yadiganlar avvalgicha."""
         row = {
             "student_name": "Valiyev Ali",
             "direction_name": "Matematika",
@@ -244,22 +246,30 @@ class TestTemplate:
             "object_name": "12-maktab",
             "start_date": date(2026, 9, 1),
             "end_date": date(2026, 10, 1),
-            "attendance_pct": 80,
-            "korxona_grade": None,
-            "korxona_grade_max": None,
+            "attendance_score": 9,
+            "attendance_max": 10,
+            "tasks_score": 70,
+            "tasks_max": 80,
+            "report_score": 7,
+            "report_max": 10,
+            "total": 86,
+            "total_max": 100,
+            "total_mismatch": False,
+            "grade5": 4,
         }
+        empty = {key: None for key in row if key.endswith(("_score", "total")) or key == "grade5"}
+        rows = [row, {**row, **empty, "student_name": "Karimov Bek"}]
         html = _env.get_template("reports/records_sheet.html").render(
-            rows=[
-                {**row, "qaydnoma_grade": 86},
-                {**row, "student_name": "Karimov Bek", "qaydnoma_grade": None},
-            ],
-            app_name="CHDPU",
-            generated_at="2026-11-27 10:00",
+            rows=rows,
+            col_max=records_svc.qaydnoma_column_max(rows),
+            generated_at="27.11.2026 10:00",
+            fail_grade=0,
             head_of_practice_name="Sh.U.Narmataliyev",
             supervisor_name="Sirojiddinov Odiljon",
         )
         assert "Valiyev Ali" in html and "Karimov Bek" in html
-        assert ">86<" in html
+        assert ">86<" in html and '<td class="grade">4</td>' in html
+        assert '<td class="grade">—</td>' in html  # baholanmagan
         assert "Jami: <strong>2</strong>" in html
         assert "Talabalar amaliyoti bo'limi boshlig'i" in html
         assert "Amaliyot rahbari" in html and "Sirojiddinov Odiljon" in html

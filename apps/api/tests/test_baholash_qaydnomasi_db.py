@@ -6,18 +6,22 @@ Faqat `TEST_DATABASE_URL` berilganda ishlaydi (bo'sh, migratsiyalangan TEST baza
     pytest tests/test_baholash_qaydnomasi_db.py
 """
 
+import io
 import os
 import re
 from collections.abc import AsyncIterator
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from app.api.v1 import grade_sheets as grade_sheets_api
+from app.api.v1 import records as records_api
 from app.api.v1 import supervisors as sup_api
 from app.core.clock import UZB_TZ
+from app.core.config import settings
 from app.db.seed_practice_types import GRADING_4_PLUS_2, GRADING_FIELD
 from app.db.session import get_db
 from app.models.academic import AcademicYear, Direction, Faculty, Group
@@ -44,6 +48,7 @@ from app.models.task import Task, TaskTemplate
 from app.models.user import User
 from app.services import grade_sheet, grading, qr, records
 from fastapi import FastAPI, HTTPException
+from openpyxl import load_workbook
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -332,11 +337,77 @@ async def test_boshqa_rahbar_talabasini_ololmaydi(db: AsyncSession) -> None:
 
 
 async def test_admin_qaydnomasi_natijasi_ozgarmagan(db: AsyncSession) -> None:
-    """`list_records` (admin) qatorlarida qaydnoma ballari yo'q — faqat avvalgi maydonlar."""
+    """`list_records` (admin ekrandagi ro'yxati) qatorlarida qaydnoma ballari yo'q — faqat
+    avvalgi maydonlar. Ballar faqat PDF/Excel uchun qo'shiladi (`admin_qaydnoma_context`)."""
     ctx = await _setup(db)
     rows = await records.list_records(db, academic_year_id=ctx["year"].id)
     assert rows and all("grade5" not in r and "attendance_score" not in r for r in rows)
     assert {"attendance_pct", "korxona_grade", "qaydnoma_grade"} <= set(rows[0])
+
+
+async def test_admin_qaydnomasi_ballari_rahbarniki_bilan_bir_xil(db: AsyncSession) -> None:
+    """Admin qaydnomasi (PDF va Excel, 2026-12-20): har talabaning ballari va bahosi rahbar
+    qaydnomasidagi bilan aynan bir xil; sarlavhada tanlangan o'quv yili; ikki xil rahbar —
+    imzoda rahbar ismi o'rnida bo'sh chiziq, bo'lim boshlig'i sozlamadan (avvalgicha)."""
+    ctx = await _setup(db)
+    year: AcademicYear = ctx["year"]
+    rows = await records.list_records(db, academic_year_id=year.id)
+    context = await records.admin_qaydnoma_context(db, rows, academic_year_id=year.id)
+    admin_by_id = {r["assignment_id"]: r for r in context["rows"]}
+    assert len(admin_by_id) == 4  # ikki rahbarning talabalari
+
+    supervisor_rows = await records.supervisor_qaydnoma_rows(
+        db, ctx["sv_user"], academic_year_id=str(year.id)
+    )
+    assert len(supervisor_rows) == 3
+    for r in supervisor_rows:
+        for key in grade_sheet.SCORE_FIELDS:
+            assert admin_by_id[r["assignment_id"]][key] == r[key], key
+    other = admin_by_id[ctx["a_other"].id]
+    breakdown = await grading.compute_breakdown(db, ctx["a_other"].id)
+    assert {k: other[k] for k in grade_sheet.SCORE_FIELDS} == grading.qaydnoma_scores(breakdown)
+
+    assert ("O'quv yili", year.name, False) in context["header_meta"]
+    assert context["supervisor_name"] is None
+    assert context["head_of_practice_name"] == settings.PRACTICE_DEPT_HEAD_NAME
+    assert context["fail_grade"] == grading.FAIL_GRADE == 0
+
+
+async def test_admin_excel_endpoint_fakultet_doirasi(db: AsyncSession) -> None:
+    """Excel endpoint haqiqiy bazada: super admin — barcha talabalar (ballar bilan), boshqa
+    fakultet admini — hech kim (fakultet doirasi avvalgicha)."""
+    ctx = await _setup(db)
+    year: AcademicYear = ctx["year"]
+
+    async def excel(role: UserRole, faculty_id: UUID | None) -> Any:
+        user = SimpleNamespace(role=role, faculty_id=faculty_id)
+        resp = await records_api.export_xlsx(
+            db=db,
+            current_user=user,  # type: ignore[arg-type]
+            academic_year_id=year.id,
+            direction_id=None,
+            course=None,
+            group_id=None,
+            supervisor_id=None,
+            education_form=None,
+            degree_type=None,
+            start_from=None,
+            end_to=None,
+            search=None,
+            is_archived=False,
+            status=None,
+        )
+        return load_workbook(io.BytesIO(resp.body)).active
+
+    ws = await excel(UserRole.SUPER_ADMIN, None)
+    # Ikki xil rahbar — sarlavhada rahbar yo'q; barcha biriktirishlar kuzgi semestrda
+    assert ws["A3"].value == f"O'quv yili: {year.name} · Semestr: Kuzgi"
+    assert ws["A4"].value.startswith("Jami: 4 ta talaba")
+    names = [ws.cell(row=r, column=2).value for r in range(7, 11)]
+    assert sorted(names) == [f"Talaba{i} Ism" for i in range(4)]
+
+    ws = await excel(UserRole.ADMIN, uuid4())
+    assert ws["A4"].value.startswith("Jami: 0 ta talaba")
 
 
 def test_bugun_yordamchisi() -> None:

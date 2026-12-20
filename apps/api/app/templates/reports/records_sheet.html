@@ -1,89 +1,29 @@
-<!DOCTYPE html>
-<html lang="uz">
-<head>
-  <meta charset="utf-8" />
-  <style>
-    @page {
-      size: A4 landscape;
-      margin: 1.4cm;
-      @bottom-center {
-        content: "Sahifa " counter(page) " / " counter(pages);
-        font-size: 9px;
-        color: #888;
-      }
-    }
-    * { box-sizing: border-box; }
-    body { font-family: "DejaVu Sans", Arial, sans-serif; color: #1a1a2e; font-size: 10px; margin: 0; }
-    .header { border-bottom: 2px solid #4f46e5; padding-bottom: 8px; margin-bottom: 12px; }
-    .header h1 { font-size: 17px; margin: 0 0 4px 0; color: #4f46e5; }
-    .meta { color: #555; font-size: 10px; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { border: 1px solid #d4d4e0; padding: 5px 6px; text-align: left; }
-    th { background: #eef2ff; color: #312e81; font-size: 9.5px; }
-    td.num, th.num { text-align: center; }
-    tr:nth-child(even) td { background: #fafafe; }
-    .empty { text-align: center; color: #888; padding: 24px; }
-    .signatures { margin-top: 34px; page-break-inside: avoid; }
-    .sig-block { margin-top: 20px; }
-    .sig-role { font-size: 10.5px; color: #333; margin-bottom: 22px; }
-    .sig-line { font-size: 11px; color: #1a1a2e; }
-    .sig-name { font-weight: 600; }
-  </style>
-</head>
-<body>
-  <div class="header">
-    <h1>Baholash qaydnomasi</h1>
-    <div class="meta">
-      {{ app_name }} · Jami: <strong>{{ rows|length }}</strong> ta amaliyot · {{ generated_at }}
-    </div>
-  </div>
-
-  <table>
-    <thead>
-      <tr>
-        <th class="num">№</th>
-        <th>Talaba</th>
-        <th>Mutaxassislik</th>
-        <th>Guruh</th>
-        <th class="num">Kurs</th>
-        <th>Amaliyot nomi</th>
-        <th>Korxona</th>
-        <th>Muddat</th>
-        <th class="num">Davomat %</th>
-        <th class="num">Korxona bahosi</th>
-        <th class="num">Qaydnoma bahosi</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for r in rows %}
-      <tr>
-        <td class="num">{{ loop.index }}</td>
-        <td>{{ r.student_name }}</td>
-        <td>{{ r.direction_name or r.direction_code or "—" }}</td>
-        <td>{{ r.group_name or "—" }}</td>
-        <td class="num">{{ r.course or "—" }}</td>
-        <td>{{ r.practice_type_name }}</td>
-        <td>{{ r.object_name or "—" }}</td>
-        <td>{{ r.start_date }} — {{ r.end_date }}</td>
-        <td class="num">{% if r.attendance_pct is not none %}{{ r.attendance_pct }}%{% else %}—{% endif %}</td>
-        <td class="num">{% if r.korxona_grade is not none %}{{ r.korxona_grade }}{% if r.korxona_grade_max %}/{{ r.korxona_grade_max }}{% endif %}{% else %}—{% endif %}</td>
-        <td class="num">{% if r.qaydnoma_grade is not none %}{{ r.qaydnoma_grade }}{% else %}—{% endif %}</td>
-      </tr>
-      {% else %}
-      <tr><td class="empty" colspan="11">Ma'lumot yo'q</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+{% extends "reports/_qaydnoma_base.html" %}
+{# Admin «Qaydnomalar» bo'limining baholash qaydnomasi. 2026-12-20 dan amaliyot rahbari
+   qaydnomasi bilan bir xil ko'rinish (_qaydnoma_base.html: ballar, umumiy ball, baho, shkala).
+   Imzo qo'yadiganlar avvalgicha (foydalanuvchi qarori): talabalar amaliyoti bo'limi boshlig'i
+   (sozlamadan) va amaliyot rahbari — qaydnomadagi barcha talabalar bitta rahbarda bo'lsa ismi,
+   aks holda bo'sh chiziq.
+   header_meta: [(yorliq, qiymat, qalin_mi), ...] — bo'sh bo'lsa meta qatori chiqmaydi. #}
+{% block meta %}
+{% if header_meta %}
+    <div class="meta">{% for label, value, strong in header_meta %}{% if not loop.first %} · {% endif %}{{ label }}: {% if strong %}<strong>{{ value }}</strong>{% else %}{{ value }}{% endif %}{% endfor %}</div>
+{% endif %}
+{% endblock %}
+{% block signatures %}
 
   <div class="signatures">
-    <div class="sig-block">
-      <div class="sig-role">Talabalar amaliyoti bo'limi boshlig'i:</div>
-      <div class="sig-line">______________________&nbsp;&nbsp;<span class="sig-name">{{ head_of_practice_name }}</span></div>
-    </div>
-    <div class="sig-block">
-      <div class="sig-role">Amaliyot rahbari:</div>
-      <div class="sig-line">______________________&nbsp;&nbsp;<span class="sig-name">{{ supervisor_name or "" }}</span></div>
-    </div>
+    <table class="sig">
+      <tr>
+        <td>
+          <div class="sig-role">Talabalar amaliyoti bo'limi boshlig'i:</div>
+          <div>________________ (imzo)&nbsp;&nbsp;&nbsp;<span class="sig-name">{{ head_of_practice_name }}</span></div>
+        </td>
+        <td>
+          <div class="sig-role">Amaliyot rahbari:</div>
+          <div>________________ (imzo)&nbsp;&nbsp;&nbsp;{% if supervisor_name %}<span class="sig-name">{{ supervisor_name }}</span>{% else %}______________________ (F.I.Sh.){% endif %}</div>
+        </td>
+      </tr>
+    </table>
   </div>
-</body>
-</html>
+{% endblock %}

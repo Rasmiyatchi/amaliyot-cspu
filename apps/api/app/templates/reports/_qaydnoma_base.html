@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+{# Baholash qaydnomasining umumiy ko'rinishi (TZ 2026-12-17). Ikki hujjat shundan meros oladi:
+   amaliyot rahbari qaydnomasi (supervisor_qaydnoma.html) va admin «Qaydnomalar» bo'limi
+   qaydnomasi (records_sheet.html, 2026-12-20). Farqi faqat ikki blokda: sarlavhadagi meta
+   qatori (`meta`) va imzolar (`signatures`).
+   Barcha matn Times New Roman (serverda — o'lchami bir xil Liberation Serif). #}
+{% macro score(value, max, uniform_max) -%}
+{% if value is none %}—{% else %}{{ value }}{% if not uniform_max and max %}/{{ max }}{% endif %}{% endif %}
+{%- endmacro %}
+{% macro period(r) -%}
+{% if r.start_date and r.end_date %}{{ r.start_date.strftime("%d.%m.%Y") }} – {{ r.end_date.strftime("%d.%m.%Y") }}{% else %}—{% endif %}
+{%- endmacro %}
+{% set col_max = col_max or {} %}
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <title>Baholash qaydnomasi</title>
+  <style>
+    @page {
+      size: A4 landscape;
+      margin: 1.2cm 1.3cm 1.4cm 1.3cm;
+      @bottom-center {
+        content: "Sahifa " counter(page) " / " counter(pages);
+        font-family: "Times New Roman", "Liberation Serif", Times, serif;
+        font-size: 9pt;
+        color: #777;
+      }
+{% if doc_number %}
+      @bottom-right {
+        content: "{{ doc_number }}";
+        font-family: "Times New Roman", "Liberation Serif", Times, serif;
+        font-size: 9pt;
+        color: #555;
+      }
+{% endif %}
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Times New Roman", "Liberation Serif", Times, serif;
+      color: #1a1a2e;
+      font-size: 10pt;
+      margin: 0;
+    }
+    /* Sarlavha butun sahifa markazida: ikkala yonda QR kengligicha (3.4 cm) teng bo'sh joy,
+       QR absolute — markazlashni surmaydi */
+    .header {
+      position: relative;
+      padding: 0 3.4cm 6pt 3.4cm;
+      margin-bottom: 10pt;
+      border-bottom: 2px solid #4f46e5;
+      text-align: center;
+    }
+    /* QR bo'lsa — QR va raqam chiziqdan pastga tushmasin */
+    .header.with-qr { min-height: 3.3cm; }
+    .header .univ { font-size: 10.5pt; font-weight: bold; letter-spacing: 0.4pt; text-align: center; }
+    .header h1 { font-size: 17pt; margin: 3pt 0 4pt 0; color: #4f46e5; text-align: center; }
+    .header .meta { font-size: 10.5pt; color: #444; line-height: 1.35; text-align: center; }
+    .qr { position: absolute; top: 0; right: 0; width: 3.4cm; text-align: center; }
+    .qr img { display: block; width: 2.5cm; height: 2.5cm; margin: 0 auto; image-rendering: pixelated; }
+    .qr .doc-number { font-size: 9pt; font-weight: bold; margin-top: 1pt; }
+    table.sheet { width: 100%; border-collapse: collapse; }
+    table.sheet th, table.sheet td {
+      border: 1px solid #c9c9d9;
+      padding: 3pt 4pt;
+      text-align: left;
+      vertical-align: middle;
+    }
+    table.sheet th { background: #eef2ff; color: #312e81; font-size: 9.5pt; font-weight: bold; }
+    table.sheet th .max { display: block; font-size: 8.5pt; font-weight: normal; color: #555; }
+    table.sheet td { font-size: 10pt; }
+    table.sheet tr:nth-child(even) td { background: #fafafe; }
+    table.sheet tr { page-break-inside: avoid; }
+    table.sheet .num { text-align: center; }
+    table.sheet .nowrap { white-space: nowrap; }
+    table.sheet td.grade { font-size: 12pt; font-weight: bold; text-align: center; }
+    table.sheet td.empty { text-align: center; color: #888; padding: 18pt; }
+    .notes { margin-top: 6pt; font-size: 9.5pt; color: #333; line-height: 1.35; }
+    .signatures { margin-top: 22pt; page-break-inside: avoid; }
+    table.sig { width: 100%; border-collapse: collapse; }
+    table.sig td { width: 50%; padding: 0 12pt 0 0; vertical-align: top; font-size: 11pt; border: none; }
+    .sig-role { font-weight: bold; margin-bottom: 16pt; }
+    .sig-name { font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div class="header{% if qr_data_uri %} with-qr{% endif %}">
+{% if qr_data_uri %}
+    <div class="qr">
+      <img src="data:image/png;base64,{{ qr_data_uri }}" alt="QR" />
+      <div class="doc-number">{{ doc_number }}</div>
+    </div>
+{% endif %}
+    <div class="univ">CHIRCHIQ DAVLAT PEDAGOGIKA UNIVERSITETI</div>
+    <h1>Baholash qaydnomasi</h1>
+{% block meta %}{% endblock %}
+    <div class="meta">Jami: <strong>{{ rows|length }}</strong> ta talaba · Shakllantirilgan: {{ generated_at }}</div>
+  </div>
+
+  <table class="sheet">
+    <thead>
+      <tr>
+        <th class="num">№</th>
+        <th>Talaba (F.I.Sh.)</th>
+        <th>Mutaxassislik</th>
+        <th>Guruh</th>
+        <th class="num">Kurs</th>
+        <th>Amaliyot nomi</th>
+        <th>Amaliyot obyekti</th>
+        <th>Muddat</th>
+        <th class="num">Davomat bali{% if col_max.attendance %}<span class="max">maks. {{ col_max.attendance }}</span>{% endif %}</th>
+        <th class="num">Topshiriqlar bali{% if col_max.tasks %}<span class="max">maks. {{ col_max.tasks }}</span>{% endif %}</th>
+        <th class="num">Hisobot bali{% if col_max.report %}<span class="max">maks. {{ col_max.report }}</span>{% endif %}</th>
+        <th class="num">Umumiy ball{% if col_max.total %}<span class="max">maks. {{ col_max.total }}</span>{% endif %}</th>
+        <th class="num">Baho</th>
+      </tr>
+    </thead>
+    <tbody>
+{% for r in rows %}
+      <tr>
+        <td class="num">{{ loop.index }}</td>
+        <td class="nowrap">{{ r.student_name }}</td>
+        <td>{{ r.direction_name or r.direction_code or "—" }}</td>
+        <td>{{ r.group_name or "—" }}</td>
+        <td class="num">{{ r.course or "—" }}</td>
+        <td>{{ r.practice_type_name }}</td>
+        <td>{{ r.object_name or "—" }}</td>
+        <td class="nowrap">{{ period(r) }}</td>
+        <td class="num">{{ score(r.attendance_score, r.attendance_max, col_max.attendance) }}</td>
+        <td class="num">{{ score(r.tasks_score, r.tasks_max, col_max.tasks) }}</td>
+        <td class="num">{{ score(r.report_score, r.report_max, col_max.report) }}</td>
+        <td class="num">{{ score(r.total, r.total_max, col_max.total) }}{% if r.total is not none and r.total_mismatch %}*{% endif %}</td>
+        <td class="grade">{{ r.grade5 if r.grade5 is not none else "—" }}</td>
+      </tr>
+{% else %}
+      <tr><td class="empty" colspan="13">Ma'lumot yo'q</td></tr>
+{% endfor %}
+    </tbody>
+  </table>
+
+  <div class="notes">
+    <div>Baholash shkalasi: 90–100 ball — 5 (a'lo); 70–89 ball — 4 (yaxshi); 60–69 ball — 3 (qoniqarli); 59 ball va undan past — {{ fail_grade }} (qoniqarsiz).</div>
+    <div>«—» — ball hali qo'yilmagan (masalan, hisobot baholanmagan). Umumiy ball va Baho barcha mezonlar baholangandan keyin chiqadi.</div>
+{% if rows|selectattr("total_mismatch")|list %}
+    <div>* Baho yakunlangandan keyin ma'lumotlar o'zgargan — bahoni qayta yakunlash kerak</div>
+{% endif %}
+  </div>
+{% block signatures %}{% endblock %}
+</body>
+</html>
