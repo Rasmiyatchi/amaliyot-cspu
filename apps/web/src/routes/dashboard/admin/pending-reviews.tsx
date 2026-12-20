@@ -36,6 +36,7 @@ import {
   usePendingReviews,
   type PendingKind,
   type PendingReviewFilters,
+  type PendingScope,
   type PendingSort,
 } from "@/lib/api/pending-reviews";
 import { usePracticeTypes } from "@/lib/api/practice-types";
@@ -65,6 +66,11 @@ const FILTER_KEYS = [
   "q",
 ] as const;
 
+/** `active_completed` — monitoring qamrovi (faol va yakunlangan), monitoringdan o'tilganda. */
+function readScope(value: string | null): PendingScope {
+  return value === "all" || value === "active_completed" ? value : "active";
+}
+
 function readFilters(sp: URLSearchParams): Omit<PendingReviewFilters, "kind"> {
   const get = (k: string) => sp.get(k) || undefined;
   const course = Number(sp.get("course"));
@@ -82,7 +88,7 @@ function readFilters(sp: URLSearchParams): Omit<PendingReviewFilters, "kind"> {
     semester: semester === "fall" || semester === "spring" ? (semester as Semester) : undefined,
     submitted_from: from && ISO_DATE.test(from) ? from : undefined,
     submitted_to: to && ISO_DATE.test(to) ? to : undefined,
-    scope: sp.get("scope") === "all" ? "all" : "active",
+    scope: readScope(sp.get("scope")),
     sort: sp.get("sort") === "newest" ? "newest" : "oldest",
   };
 }
@@ -159,7 +165,7 @@ export function PendingReviewsPage() {
 
   const hasActiveFilters =
     FILTER_KEYS.some((k) => k !== "scope" && k !== "sort" && !!searchParams.get(k)) ||
-    filters.scope === "all" ||
+    filters.scope !== "active" ||
     filters.sort === "newest";
 
   const clearFilters = () => {
@@ -208,7 +214,7 @@ export function PendingReviewsPage() {
           </div>
           <Select
             value={filters.scope}
-            onValueChange={(v) => update({ scope: v === "all" ? "all" : undefined })}
+            onValueChange={(v) => update({ scope: v === "active" ? undefined : readScope(v) })}
           >
             <SelectTrigger
               className="w-full sm:w-[260px]"
@@ -218,6 +224,9 @@ export function PendingReviewsPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="active">{t("pendingReviews.filters.scopeActive")}</SelectItem>
+              <SelectItem value="active_completed">
+                {t("pendingReviews.filters.scopeActiveCompleted")}
+              </SelectItem>
               <SelectItem value="all">{t("pendingReviews.filters.scopeAll")}</SelectItem>
             </SelectContent>
           </Select>

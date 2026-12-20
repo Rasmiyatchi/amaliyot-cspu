@@ -5,7 +5,7 @@ import type { ISODate, ISODateTime, Paginated, Semester, UUID } from "@/lib/api/
 
 export type PendingKind = "tasks" | "journals" | "analyses";
 /** "active" — faqat faol biriktirishlar (standart); "all" — bekor qilingan/arxivlanganlar ham */
-export type PendingScope = "active" | "all";
+export type PendingScope = "active" | "active_completed" | "all";
 export type PendingSort = "oldest" | "newest";
 
 export type PendingReviewRow = {

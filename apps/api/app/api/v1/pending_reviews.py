@@ -4,7 +4,8 @@ Bosh sahifadagi/monitoringdagi son ustiga bosilganda ochiladi. Fakultet admini f
 fakultetini ko'radi. Ro'yxatdan topshiriqning o'ziga (talaba biriktirishi orqali) o'tiladi.
 
 Barcha filtrlar ixtiyoriy. `scope=active` (standart) — faqat faol biriktirishlar ishlari;
-`scope=all` — bekor qilingan/arxivlanganlar ham.
+`scope=active_completed` — faol va yakunlangan (monitoring qamrovi); `scope=all` — bekor
+qilingan/arxivlanganlar ham.
 """
 
 from datetime import date

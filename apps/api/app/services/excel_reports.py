@@ -544,12 +544,27 @@ def put_text_cell(ws: Any, row: int, column: int, value: Any) -> Any:
 def build_workbook(sheet: Sheet) -> bytes:
     """Umumiy shakl: 1 — universitet, 2 — hisobot nomi, 3 — sana, 4 — filtrlar,
     5 — jadval sarlavhasi, 6+ — ma'lumot, oxirida (bo'lsa) jami qatori."""
+    return build_workbook_multi([sheet])
+
+
+def build_workbook_multi(sheets: Sequence[Sheet]) -> bytes:
+    """Bir nechta varaqli kitob (monitoring bo'limlari, 2026-12-20) — har varaq `build_workbook`
+    shaklida. Bitta varaq bilan natija `build_workbook` bilan aynan bir xil."""
     from openpyxl import Workbook
+
+    wb = Workbook()
+    for i, sheet in enumerate(sheets):
+        ws = wb.active if i == 0 else wb.create_sheet()
+        _fill_worksheet(ws, sheet)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _fill_worksheet(ws: Any, sheet: Sheet) -> None:
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.worksheet.page import PageMargins
 
-    wb = Workbook()
-    ws = wb.active
     ws.title = sheet.sheet_name
 
     headers = ["T/R"] + [c.title for c in sheet.columns]
@@ -669,10 +684,6 @@ def build_workbook(sheet: Sheet) -> bytes:
     ws.print_area = f"A1:{last_col}{last_row}"
     ws.oddFooter.center.text = "&P / &N"
     ws.freeze_panes = f"A{first_data}"
-
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
 
 
 # ─── 5 ta hisobot ─────────────────────────────────────────────────────────────

@@ -34,6 +34,8 @@ import { ActivePracticesPanel } from "@/components/admin/monitoring/active-pract
 import { AttendanceDashboardPanel } from "@/components/admin/monitoring/attendance-dashboard";
 import { DuplicateStudentsCard } from "@/components/admin/monitoring/duplicate-students-card";
 import { ExcelReportCards } from "@/components/admin/monitoring/excel-report-cards";
+import { TasksExecutionPanel } from "@/components/admin/monitoring/tasks-execution-panel";
+import { useMonitoringFilters } from "@/components/admin/monitoring/use-monitoring-filters";
 import { StatCard } from "@/components/admin/stat-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -47,6 +49,7 @@ import { areaKeys } from "@/lib/api/areas";
 import { orgKeys } from "@/lib/api/organizations";
 import { downloadStatsPdfReport, useRoleStats, type AdminStats } from "@/lib/api/stats";
 import type { Area, Organization, Paginated } from "@/lib/api/types";
+import { isSectionQueryEnabled, pickMonitoringFilters } from "@/lib/monitoring-filters";
 import { useAuthStore, type User } from "@/stores/auth";
 
 // Leaflet standart marker ikonkalari bundler bilan ishlashi uchun
@@ -139,9 +142,14 @@ export function MonitoringPage() {
     return isMonitoringTab(qTab) ? qTab : "overview";
   }, [paramTab, searchParams]);
 
+  // Topshiriqlar / Rahbarlar / Obyektlar bo'limlarining umumiy filtrlari (URL'da)
+  const monitoringFilters = useMonitoringFilters();
+
   const handleTabChange = (val: string) => {
     if (paramTab) {
-      navigate(`/admin/monitoring/${val}`);
+      // Monitoring filtrlari tab almashganda saqlanadi
+      const qs = pickMonitoringFilters(searchParams).toString();
+      navigate(`/admin/monitoring/${val}${qs ? `?${qs}` : ""}`);
     } else {
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
@@ -581,38 +589,13 @@ export function MonitoringPage() {
 
         {/* 4. TOPSHIRIQLAR */}
         <TabsContent value="tasks" className="m-0 space-y-4">
-          <Card>
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <CardTitle className="text-base font-bold">{t("adminMonitoring.tasks.title")}</CardTitle>
-                  <CardDescription className="text-xs">
-                    {t("adminMonitoring.tasks.description")}
-                  </CardDescription>
-                </div>
-                {can("practice") && (
-                  <Button asChild variant="outline" size="sm" className="text-xs">
-                    <Link to="/admin/task-templates">{t("adminMonitoring.tasks.templates")}</Link>
-                  </Button>
-                )}
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <MetricBox label={t("adminMonitoring.tasks.total")} value={stats?.tasks?.total ?? 0} />
-                <MetricBox
-                  label={t("adminMonitoring.tasks.pending")}
-                  value={stats?.pending_reviews?.total ?? 0}
-                  tone="info"
-                />
-                <MetricBox
-                  label={t("adminMonitoring.tasks.approved")}
-                  value={stats?.tasks?.by_status?.approved ?? 0}
-                  tone="success"
-                />
-              </div>
-            </CardContent>
-          </Card>
+          {/* Faqat tab ochilganda so'rov yuboriladi (TZ 2026-12-20 §2) */}
+          {activeTab === "tasks" && (
+            <TasksExecutionPanel
+              state={monitoringFilters}
+              enabled={isSectionQueryEnabled(activeTab, "tasks")}
+            />
+          )}
         </TabsContent>
 
         {/* 5. RAHBARLAR */}

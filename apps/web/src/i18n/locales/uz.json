@@ -3984,7 +3984,8 @@
       "allSemesters": "Barcha semestrlar",
       "dateFrom": "Yuborilgan sana (dan)",
       "dateTo": "Yuborilgan sana (gacha)",
-      "dateRangeInvalid": "Sana oralig'i noto'g'ri: \"gacha\" sanasi \"dan\" sanasidan oldin"
+      "dateRangeInvalid": "Sana oralig'i noto'g'ri: \"gacha\" sanasi \"dan\" sanasidan oldin",
+      "scopeActiveCompleted": "Faol va yakunlangan amaliyotlar"
     }
   },
   "monitoringPractices": {
@@ -4156,5 +4157,92 @@
     "daysInvalid": "0 dan {{max}} gacha butun son kiriting",
     "daysHint": "Standart — 7 kun. 0 — faqat amaliyotning oxirgi kunigacha.",
     "saved": "Yakuniy hisobot muddati saqlandi"
+  },
+  "monitoringCenter": {
+    "filters": {
+      "activeYear": "{{name}} (faol)",
+      "facultyLocked": "Siz faqat o'z fakultetingiz ma'lumotlarini ko'rasiz"
+    },
+    "scopeNote": "Qamrov: tanlangan filtrlarga mos faol va yakunlangan amaliyotlar (bekor qilingan va arxivlanganlar kirmaydi). Ma'lumot har 2 daqiqada yangilanadi.",
+    "excel": "Excel",
+    "openList": "Ro'yxatni ochish",
+    "items": {
+      "total": "Jami: {{count}} ta",
+      "openPending": "«Baholanmagan ishlar» sahifasida ochish",
+      "empty": "Ro'yxat bo'sh",
+      "student": "Talaba",
+      "task": "Topshiriq",
+      "status": "Holat",
+      "due": "Muddat",
+      "submitted": "Yuborilgan",
+      "supervisor": "Amaliyot rahbari",
+      "page": "{{page}} / {{pages}}",
+      "prev": "Oldingi sahifa",
+      "next": "Keyingi sahifa"
+    },
+    "tasks": {
+      "title": "Topshiriqlar ijrosi",
+      "description": "Sillabus topshiriqlari: berilgan, topshirilgan, tekshirilgan va muddati o'tganlar",
+      "empty": "Tanlangan filtrlar bo'yicha topshiriq yo'q",
+      "cards": {
+        "given": "Berilgan",
+        "not_started": "Bajarilmagan",
+        "submitted": "Tekshiruvda",
+        "approved": "Qabul qilingan",
+        "rejected": "Rad etilgan",
+        "overdue": "Muddati o'tgan"
+      },
+      "otherPending": {
+        "journals": "Kundalik — tekshiruvda {{n}}",
+        "analyses": "Dars tahlillari — tekshiruvda {{n}}"
+      },
+      "funnel": {
+        "title": "Bajarilish voronkasi",
+        "description": "Har bosqichning berilgan topshiriqlarga nisbatan ulushi; qizil belgi — oldingi bosqichdan yo'qotish",
+        "given": "Berilgan",
+        "submitted": "Topshirilgan",
+        "reviewed": "Tekshirilgan",
+        "accepted": "Qabul qilingan",
+        "loss": "−{{n}}%",
+        "lossTitle": "Oldingi bosqichdan yo'qotish"
+      },
+      "queue": {
+        "title": "Tekshiruv navbati yoshi",
+        "description": "Tekshiruvni kutayotgan ishlar necha kundan beri kutmoqda. Bossangiz — «Baholanmagan ishlar» eng eskisidan boshlab ochiladi",
+        "range": "{{min}}–{{max}} kun",
+        "rangeOpen": "{{min}}+ kun",
+        "tasks": "Topshiriq: {{n}}",
+        "journals": "Kundalik: {{n}}",
+        "analyses": "Dars tahlili: {{n}}"
+      },
+      "weekly": {
+        "title": "Haftalik dinamika (12 hafta)",
+        "description": "Har hafta topshirilgan va tekshirilgan topshiriqlar soni",
+        "submitted": "Topshirilgan",
+        "reviewed": "Tekshirilgan",
+        "weekOf": "Hafta (dushanba)",
+        "point": "{{week}} haftasi: topshirilgan {{submitted}}, tekshirilgan {{reviewed}}",
+        "aria": "Oxirgi 12 haftada topshirilgan va tekshirilgan topshiriqlar grafigi"
+      },
+      "templates": {
+        "title": "Eng kam topshirilayotgan topshiriqlar",
+        "description": "Kamida {{n}} marta berilgan sillabus topshiriqlari — topshirilish foizi eng pastlari (10 ta). Bossangiz — topshiriqlar ro'yxati",
+        "task": "Topshiriq",
+        "given": "Berilgan",
+        "submitted": "Topshirilgan",
+        "rejected": "Rad etilgan",
+        "course": "{{n}}-kurs",
+        "empty": "Reyting uchun yetarli ma'lumot yo'q"
+      },
+      "faculties": {
+        "title": "Fakultetlar kesimi",
+        "description": "Fakultet nomini bossangiz — bo'lim shu fakultet bilan filtrlanadi; sonlar ro'yxatni ochadi",
+        "descriptionLocked": "Sonlarni bossangiz — ro'yxat ochiladi",
+        "faculty": "Fakultet",
+        "submittedPercent": "Topshirilgan",
+        "approvedPercent": "Qabul qilingan",
+        "filterBy": "Shu fakultet bilan filtrlash"
+      }
+    }
   }
 }

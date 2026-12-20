@@ -31,12 +31,15 @@ from app.models.user import User
 from app.services.search_utils import escape_like, like_pattern, normalized_col
 
 PendingKind = Literal["tasks", "journals", "analyses"]
-#: "active" — faqat faol biriktirishlar (standart); "all" — bekor qilingan/arxivlanganlar ham
-PendingScope = Literal["active", "all"]
+#: "active" — faqat faol biriktirishlar (standart); "active_completed" — faol va yakunlangan,
+#: arxivlanmagan (monitoring qamrovi, 2026-12-20); "all" — bekor qilingan/arxivlanganlar ham
+PendingScope = Literal["active", "active_completed", "all"]
 PendingSort = Literal["oldest", "newest"]
 
 #: Baholash kutilayotgan biriktirish holatlari (yakunlangan/bekor qilinganlar emas)
 ACTIVE_ASSIGNMENT_STATUSES = (AssignmentStatus.DRAFT, AssignmentStatus.ACTIVE)
+#: Monitoring qamrovi: faol yoki yakunlangan (qoralama va bekor qilingan emas)
+ACTIVE_COMPLETED_STATUSES = (AssignmentStatus.ACTIVE, AssignmentStatus.COMPLETED)
 
 _StudentUser = aliased(User)
 _SupervisorUser = aliased(User)
@@ -176,6 +179,11 @@ def apply_filters(
 ) -> Select[Any]:
     if scope == "active":
         stmt = stmt.where(active_assignment_clause())
+    elif scope == "active_completed":
+        stmt = stmt.where(
+            PracticeAssignment.status.in_(ACTIVE_COMPLETED_STATUSES),
+            PracticeAssignment.is_archived.is_(False),
+        )
     if faculty_id:
         stmt = stmt.where(Direction.faculty_id == faculty_id)
     if direction_id:

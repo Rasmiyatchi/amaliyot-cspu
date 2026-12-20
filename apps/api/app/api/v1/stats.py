@@ -2,15 +2,21 @@
 
 import asyncio
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
+from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
-from app.api.deps import CurrentUser
+from app.api.deps import CurrentUser, RequireMonitoring
+from app.api.v1.reports import XLSX_MIME, check_rate_limit, report_query
 from app.db.session import SessionDep
 from app.models.enums import Semester, UserRole
+from app.models.user import User
+from app.services import excel_reports
+from app.services import monitoring_stats as mon
 from app.services import stats as svc
 from app.services.pdf import render_dashboard_stats_pdf
+from app.services.scoping import effective_faculty_id
 
 router = APIRouter(prefix="/stats", tags=["stats"])
 
@@ -88,3 +94,79 @@ async def student_stats(db: SessionDep, user: CurrentUser) -> dict[str, Any] | N
     if user.role not in (UserRole.STUDENT, UserRole.ADMIN, UserRole.SUPER_ADMIN):
         raise HTTPException(status.HTTP_403_FORBIDDEN)
     return await svc.student_overview(db, user)
+
+
+# ─── Monitoring markazi (TZ 2026-12-20) — yangi endpointlar, faqat o'qish ─────
+
+
+def monitoring_query(
+    academic_year_id: Annotated[
+        str | None, Query(description="O'quv yili UUID; 'all' — barcha yillar; bo'sh — faol yil")
+    ] = None,
+    semester: Semester | None = None,
+    faculty_id: UUID | None = None,
+    practice_type_id: UUID | None = None,
+) -> excel_reports.ReportFilters:
+    """Monitoring filtrlari (TZ §2): o'quv yili, semestr, fakultet, amaliyot turi."""
+    return report_query(academic_year_id, semester, faculty_id, None, practice_type_id)
+
+
+MonitoringQuery = Annotated[excel_reports.ReportFilters, Depends(monitoring_query)]
+
+
+async def _monitoring_filters(
+    db: SessionDep, user: User, f: excel_reports.ReportFilters
+) -> excel_reports.ResolvedFilters:
+    """Fakultet admini — faqat o'z fakulteti (so'ralgan `faculty_id` e'tiborsiz)."""
+    scoped = excel_reports.ReportFilters(
+        academic_year_id=f.academic_year_id,
+        semester=f.semester,
+        faculty_id=effective_faculty_id(user, f.faculty_id),
+        practice_type_id=f.practice_type_id,
+    )
+    return await excel_reports.resolve_filters(db, scoped)
+
+
+def _xlsx(content: bytes, prefix: str) -> Response:
+    filename = excel_reports.report_filename(prefix)
+    return Response(
+        content=content,
+        media_type=XLSX_MIME,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/monitoring/tasks", summary="Monitoring: topshiriqlar ijrosi")
+async def monitoring_tasks(
+    db: SessionDep, user: RequireMonitoring, f: MonitoringQuery
+) -> dict[str, Any]:
+    rf = await _monitoring_filters(db, user, f)
+    return await mon.tasks_overview(db, rf)
+
+
+@router.get("/monitoring/tasks/items", summary="Monitoring: karta ortidagi topshiriqlar ro'yxati")
+async def monitoring_task_items(
+    db: SessionDep,
+    user: RequireMonitoring,
+    f: MonitoringQuery,
+    key: Annotated[mon.TaskItemKey, Query(alias="status")] = "given",
+    template_id: UUID | None = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> dict[str, Any]:
+    rf = await _monitoring_filters(db, user, f)
+    return await mon.task_items(
+        db, rf, key=key, template_id=template_id, page=page, page_size=page_size
+    )
+
+
+@router.get("/monitoring/tasks/excel", summary="Monitoring: topshiriqlar ijrosi (Excel)")
+async def monitoring_tasks_excel(
+    db: SessionDep, user: RequireMonitoring, f: MonitoringQuery
+) -> Response:
+    check_rate_limit(user.id)
+    rf = await _monitoring_filters(db, user, f)
+    data = await mon.tasks_overview(db, rf)
+    sheets = mon.tasks_sheets(data, rf.summary)
+    content = await asyncio.to_thread(excel_reports.build_workbook_multi, sheets)
+    return _xlsx(content, "Topshiriqlar_ijrosi")
