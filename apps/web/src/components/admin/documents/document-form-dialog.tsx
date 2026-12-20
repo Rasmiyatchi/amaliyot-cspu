@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
+import { UploadLimitHint, UploadProgressCard } from "@/components/upload-progress";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -33,6 +34,7 @@ import {
 import { useDirections } from "@/lib/api/academic";
 import type { Attachment } from "@/lib/api/uploads";
 import type { UUID } from "@/lib/api/types";
+import { isUploadCancelled, useFileUpload, useUploadLimit } from "@/lib/upload";
 
 type Props = {
   open: boolean;
@@ -68,7 +70,9 @@ export function DocumentFormDialog({ open, document, defaultKind, onClose }: Pro
   const [educationForm, setEducationForm] = useState(NONE);
   const [directionId, setDirectionId] = useState(NONE);
   const [attachment, setAttachment] = useState<Attachment | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const fileUpload = useFileUpload();
+  const maxBytes = useUploadLimit();
+  const uploading = fileUpload.isUploading;
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const create = useCreateDocument();
@@ -100,17 +104,17 @@ export function DocumentFormDialog({ open, document, defaultKind, onClose }: Pro
   }, [open, document, defaultKind]);
 
   const handleFile = async (file: File) => {
-    setUploading(true);
     try {
-      const att = await uploadStandaloneFile(file);
+      const att = await fileUpload.run(file, (control) =>
+        uploadStandaloneFile(file, { ...control, maxBytes }),
+      );
       setAttachment(att);
       toast.success(t("documentsDocumentFormDialog.toasts.fileUploaded"));
     } catch (e) {
+      if (isUploadCancelled(e)) return;
       toast.error(
         e instanceof Error ? e.message : t("documentsDocumentFormDialog.errors.uploadError"),
       );
-    } finally {
-      setUploading(false);
     }
   };
 
@@ -313,7 +317,9 @@ export function DocumentFormDialog({ open, document, defaultKind, onClose }: Pro
                 e.target.value = "";
               }}
             />
-            {attachment ? (
+            {fileUpload.state ? (
+              <UploadProgressCard state={fileUpload.state} onCancel={fileUpload.cancel} />
+            ) : attachment ? (
               <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-muted/30 p-3">
                 <div className="flex flex-1 items-center gap-2 min-w-0">
                   <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -337,25 +343,19 @@ export function DocumentFormDialog({ open, document, defaultKind, onClose }: Pro
                 </Button>
               </div>
             ) : (
-              <Button
-                type="button"
-                variant="outline"
-                className="h-24 w-full border-dashed"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={busy}
-              >
-                {uploading ? (
-                  <>
-                    <Loader2 className="h-5 w-5 animate-spin" />
-                    {t("common.loading")}
-                  </>
-                ) : (
-                  <>
-                    <Upload className="h-5 w-5" />
-                    {t("documentsDocumentFormDialog.chooseFile")}
-                  </>
-                )}
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-24 w-full border-dashed"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={busy}
+                >
+                  <Upload className="h-5 w-5" />
+                  {t("documentsDocumentFormDialog.chooseFile")}
+                </Button>
+                <UploadLimitHint maxBytes={maxBytes} />
+              </>
             )}
           </div>
         </div>

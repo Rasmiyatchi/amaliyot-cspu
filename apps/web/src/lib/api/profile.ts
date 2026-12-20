@@ -1,7 +1,8 @@
 import { useMutation } from "@tanstack/react-query";
 
 import i18n from "@/i18n";
-import { api, authFetch, readErrorDetail } from "@/lib/api";
+import { api } from "@/lib/api";
+import { uploadFile, useUploadLimit } from "@/lib/upload";
 import { useAuthStore, type User } from "@/stores/auth";
 
 export type ProfileUpdate = {
@@ -36,19 +37,18 @@ export function useChangeMyPassword() {
   });
 }
 
-/** Avatar yuklash — multipart; `authFetch` tokenni va tilni qo'shadi, Content-Type'ni brauzer qo'yadi. */
+/** Avatar yuklash — multipart (`lib/upload.ts`: hajm chegarasi, uzilsa qayta urinish). */
 export function useUploadAvatar() {
   const setUser = useAuthStore((s) => s.setUser);
+  const maxBytes = useUploadLimit();
   return useMutation({
-    mutationFn: async (file: File) => {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await authFetch("/api/v1/auth/me/avatar", { method: "POST", body: fd });
-      if (!res.ok) {
-        throw new Error(await readErrorDetail(res, i18n.t("common.avatarUploadFailed")));
-      }
-      return (await res.json()) as User;
-    },
+    mutationFn: (file: File) =>
+      uploadFile<User>({
+        url: "/api/v1/auth/me/avatar",
+        file,
+        maxBytes,
+        fallbackError: i18n.t("common.avatarUploadFailed"),
+      }),
     onSuccess: (user) => setUser(user),
   });
 }

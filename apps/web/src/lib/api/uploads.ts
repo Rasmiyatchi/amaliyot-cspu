@@ -4,6 +4,7 @@ import i18n from "@/i18n";
 import { api, authFetch, readErrorDetail, saveBlob } from "@/lib/api";
 import { taskKeys } from "@/lib/api/tasks";
 import type { UUID } from "@/lib/api/types";
+import { uploadFile, type UploadControl } from "@/lib/upload";
 
 export type AttachmentKind = "task" | "journal" | "analysis";
 
@@ -37,22 +38,20 @@ function invalidateAttachmentQueries(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: uploadKeys.all });
 }
 
-async function postFile(
-  url: string,
-  file: File,
-): Promise<{ attachment: Attachment; all: Attachment[] }> {
-  const fd = new FormData();
-  fd.append("file", file);
-  const res = await authFetch(url, { method: "POST", body: fd });
-  if (!res.ok) throw new Error(await readErrorDetail(res, i18n.t("apiFiles.uploadFailed")));
-  return (await res.json()) as { attachment: Attachment; all: Attachment[] };
-}
+export type UploadAttachmentVars = UploadControl & { file: File };
 
 export function useUploadAttachment(kind: AttachmentKind, entityId: UUID) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (file: File) => postFile(`/api/v1/uploads/entity/${kind}/${entityId}`, file),
-    onSuccess: () => invalidateAttachmentQueries(qc),
+    mutationFn: ({ file, ...control }: UploadAttachmentVars) =>
+      uploadFile<{ attachment: Attachment; all: Attachment[] }>({
+        ...control,
+        url: `/api/v1/uploads/entity/${kind}/${entityId}`,
+        file,
+        fallbackError: i18n.t("apiFiles.uploadFailed"),
+      }),
+    // Javob kelmay uzilgan bo'lsa ham server faylni saqlagan bo'lishi mumkin — ro'yxat yangilansin
+    onSettled: () => invalidateAttachmentQueries(qc),
   });
 }
 

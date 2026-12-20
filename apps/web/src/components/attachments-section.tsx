@@ -1,9 +1,10 @@
-import { Download, Eye, FileIcon, Loader2, Trash2, Upload } from "lucide-react";
+import { Download, Eye, FileIcon, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { FilePreviewModal } from "@/components/file-preview-modal";
+import { UploadProgressCard } from "@/components/upload-progress";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -13,6 +14,7 @@ import {
   type AttachmentKind,
   type AttachmentLike,
 } from "@/lib/api/uploads";
+import { formatFileSize, isUploadCancelled, useFileUpload, useUploadLimit } from "@/lib/upload";
 import { cn } from "@/lib/utils";
 import { dateLocale } from "@/i18n";
 import type { UUID } from "@/lib/api/types";
@@ -48,6 +50,8 @@ export function AttachmentsSection({
 }: Props) {
   const { t } = useTranslation();
   const upload = useUploadAttachment(kind, entityId);
+  const fileUpload = useFileUpload();
+  const maxBytes = useUploadLimit();
   const remove = useDeleteAttachment(kind, entityId);
   const [dragOver, setDragOver] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<AttachmentLike | null>(null);
@@ -55,12 +59,16 @@ export function AttachmentsSection({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const handleFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+    if (!files || files.length === 0 || fileUpload.isUploading) return;
     for (const file of Array.from(files)) {
       try {
-        await upload.mutateAsync(file);
+        await fileUpload.run(file, (control) =>
+          upload.mutateAsync({ file, maxBytes, ...control }),
+        );
         toast.success(t("attachmentsSection.fileUploaded", { name: file.name }));
       } catch (e) {
+        // «Bekor qilish» — qolgan fayllar ham yuborilmaydi
+        if (isUploadCancelled(e)) break;
         const msg = e instanceof Error ? e.message : t("common.error");
         toast.error(`${file.name}: ${msg}`);
       }
@@ -161,7 +169,11 @@ export function AttachmentsSection({
         </div>
       )}
 
-      {canEdit && (
+      {canEdit && fileUpload.state && (
+        <UploadProgressCard state={fileUpload.state} onCancel={fileUpload.cancel} />
+      )}
+
+      {canEdit && !fileUpload.state && (
         <div
           role="button"
           tabIndex={0}
@@ -190,18 +202,14 @@ export function AttachmentsSection({
               : "border-border hover:border-primary/50 hover:bg-muted/30",
           )}
         >
-          {upload.isPending ? (
-            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-          ) : (
-            <Upload className="h-5 w-5 text-muted-foreground" />
-          )}
+          <Upload className="h-5 w-5 text-muted-foreground" />
           <div className="text-muted-foreground break-words max-w-full">
-            {upload.isPending
-              ? t("common.loading")
-              : t("attachmentsSection.dropHint")}
+            {t("attachmentsSection.dropHint")}
           </div>
           <div className="text-[11px] sm:text-xs text-muted-foreground">
-            {t("attachmentsSection.fileTypes")}
+            {maxBytes
+              ? t("attachmentsSection.fileTypesMax", { max: formatFileSize(maxBytes) })
+              : t("attachmentsSection.fileTypes")}
           </div>
           <input
             ref={fileRef}

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { toTashkentDateStr, todayStr } from "@/components/attendance/attendance-date-utils";
 import { describeRequestError } from "@/components/attendance/request-error";
+import { UploadLimitHint, UploadProgressCard } from "@/components/upload-progress";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +21,7 @@ import { Label } from "@/components/ui/label";
 import { uploadStandaloneFile } from "@/lib/api/documents";
 import { useCreateJournal, useUpdateJournal } from "@/lib/api/tasks";
 import type { Attachment } from "@/lib/api/uploads";
+import { isUploadCancelled, useFileUpload, useUploadLimit } from "@/lib/upload";
 import type { JournalEntry, UUID } from "@/lib/api/types";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -36,7 +38,9 @@ export function JournalFormDialog({ open, assignmentId, entry, onClose }: Props)
   // Toshkent sanasi: 00:00–05:00 oralig'ida UTC sanasi hali kecha bo'ladi
   const [date, setDate] = useState<string>(todayStr);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [uploading, setUploading] = useState(false);
+  const fileUpload = useFileUpload();
+  const maxBytes = useUploadLimit();
+  const uploading = fileUpload.isUploading;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const create = useCreateJournal();
   const update = useUpdateJournal();
@@ -56,15 +60,15 @@ export function JournalFormDialog({ open, assignmentId, entry, onClose }: Props)
   }, [open, entry]);
 
   const handleFile = async (file: File) => {
-    setUploading(true);
     try {
-      const att = await uploadStandaloneFile(file);
+      const att = await fileUpload.run(file, (control) =>
+        uploadStandaloneFile(file, { ...control, maxBytes }),
+      );
       setAttachments((prev) => [...prev, att]);
       toast.success(t("studentJournalFormDialog.pdfUploaded"));
     } catch (e) {
+      if (isUploadCancelled(e)) return;
       toast.error(describeRequestError(e, t, "studentJournalFormDialog.uploadError"));
-    } finally {
-      setUploading(false);
     }
   };
 
@@ -197,26 +201,27 @@ export function JournalFormDialog({ open, assignmentId, entry, onClose }: Props)
               </div>
             )}
 
-            {!isApproved && (
-              <Button
-                type="button"
-                variant="outline"
-                className="mt-1.5 h-16 sm:h-20 w-full border-dashed text-xs sm:text-sm gap-2"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={busy}
-              >
-                {uploading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 sm:h-5 sm:w-5 animate-spin" />
-                    {t("common.loading")}
-                  </>
-                ) : (
-                  <>
-                    <Upload className="h-4 w-4 sm:h-5 sm:w-5" />
-                    {t("studentJournalFormDialog.choosePdf")}
-                  </>
-                )}
-              </Button>
+            {!isApproved && fileUpload.state && (
+              <UploadProgressCard
+                state={fileUpload.state}
+                onCancel={fileUpload.cancel}
+                className="mt-1.5"
+              />
+            )}
+            {!isApproved && !fileUpload.state && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mt-1.5 h-16 sm:h-20 w-full border-dashed text-xs sm:text-sm gap-2"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={busy}
+                >
+                  <Upload className="h-4 w-4 sm:h-5 sm:w-5" />
+                  {t("studentJournalFormDialog.choosePdf")}
+                </Button>
+                <UploadLimitHint maxBytes={maxBytes} />
+              </>
             )}
           </div>
         </div>

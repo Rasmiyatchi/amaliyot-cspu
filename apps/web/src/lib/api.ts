@@ -154,13 +154,22 @@ function authHeaders(base?: HeadersInit): Headers {
   return headers;
 }
 
+export type Fetcher = (input: string, init: RequestInit) => Promise<Response>;
+
+const browserFetch: Fetcher = (input, init) => fetch(input, init);
+
 /**
  * Token bilan fetch. 401 → refresh → bir marta qayta urinish. Body qayta o'qiladigan
  * bo'lishi kerak (FormData, string, Blob — ha; ReadableStream — yo'q).
+ * `fetcher` — fayl yuklashda progress beradigan XHR o'rami (`lib/upload.ts`).
  */
-export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
+export async function authFetch(
+  input: string,
+  init: RequestInit = {},
+  fetcher: Fetcher = browserFetch,
+): Promise<Response> {
   const doFetch = () =>
-    fetch(input, { credentials: "include", ...init, headers: authHeaders(init.headers) });
+    fetcher(input, { credentials: "include", ...init, headers: authHeaders(init.headers) });
   const res = await doFetch();
   await captureRestriction(res);
   if (res.status !== 401 || skipsRefresh(new URL(input, window.location.origin).pathname)) {

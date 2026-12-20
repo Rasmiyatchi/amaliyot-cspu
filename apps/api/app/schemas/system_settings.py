@@ -76,3 +76,6 @@ class SystemSettingsPublic(BaseModel):
     site_description: str | None
     maintenance_mode: bool
     maintenance_message: str | None
+    #: Fayl hajmi chegarasi (MB) — sayt yuklashdan OLDIN tekshiradi (2026-12-20): sekin
+    #: internetda talaba katta faylni daqiqalab yuborib, keyin rad javobini olmasin
+    max_file_size_mb: int = 10

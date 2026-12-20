@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import i18n from "@/i18n";
 import { api, authFetch, downloadFile, readErrorDetail } from "@/lib/api";
 import type { UUID } from "@/lib/api/types";
+import { APPLICATION_SCAN_MAX_BYTES, uploadFile, type UploadControl } from "@/lib/upload";
 
 export type ApplicationStatus =
   | "draft"
@@ -195,13 +196,14 @@ export function useResubmitApplication() {
 export function useUploadApplicationScan() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, file }: { id: UUID; file: File }) => {
-      const fd = new FormData();
-      fd.append("file", file);
-      return api
-        .post(`v1/practice-applications/${id}/upload-scan`, { body: fd, timeout: 120_000 })
-        .json<PracticeApplication>();
-    },
+    mutationFn: ({ id, file, ...control }: UploadControl & { id: UUID; file: File }) =>
+      uploadFile<PracticeApplication>({
+        ...control,
+        url: `/api/v1/practice-applications/${id}/upload-scan`,
+        file,
+        maxBytes: APPLICATION_SCAN_MAX_BYTES,
+        fallbackError: i18n.t("apiFiles.uploadFailed"),
+      }),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 }

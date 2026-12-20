@@ -29,6 +29,7 @@ async def get_public(db: SessionDep) -> SystemSettingsPublic:
         site_description=data["site_description"],
         maintenance_mode=data["maintenance_mode"],
         maintenance_message=data["maintenance_message"],
+        max_file_size_mb=data["max_file_size_mb"] or 10,
     )
 
 

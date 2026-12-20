@@ -452,6 +452,8 @@ export type SystemSettingsPublic = {
   site_description: string | null;
   maintenance_mode: boolean;
   maintenance_message: string | null;
+  /** Fayl hajmi chegarasi (MB) — yuklashdan oldin tekshiriladi (`lib/upload.ts`). */
+  max_file_size_mb?: number;
 };
 
 export type SystemSettingsUpdate = Partial<{

@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import i18n from "@/i18n";
-import { api, authFetch, readErrorDetail } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { Attachment } from "@/lib/api/uploads";
 import type { UUID } from "@/lib/api/types";
+import { uploadFile, type UploadControl } from "@/lib/upload";
 
 export type DocumentKind = "regulation" | "program";
 
@@ -84,16 +85,19 @@ export function useDeleteDocument() {
   });
 }
 
-/** Biriktirilmagan (mustaqil) faylni yuklaydi — token muddati o'tsa avtomatik yangilanadi. */
-export async function uploadStandaloneFile(file: File): Promise<Attachment> {
-  const fd = new FormData();
-  fd.append("file", file);
-  const res = await authFetch("/api/v1/uploads/standalone", { method: "POST", body: fd });
-  if (!res.ok) {
-    throw new Error(
-      await readErrorDetail(res, i18n.t("documentsDocumentFormDialog.errors.uploadError")),
-    );
-  }
-  const data = (await res.json()) as { attachment: Attachment };
+/**
+ * Biriktirilmagan (mustaqil) faylni yuklaydi — token muddati o'tsa avtomatik yangilanadi.
+ * `control` — hajm chegarasi, progress va «Bekor qilish» (`lib/upload.ts`).
+ */
+export async function uploadStandaloneFile(
+  file: File,
+  control: UploadControl = {},
+): Promise<Attachment> {
+  const data = await uploadFile<{ attachment: Attachment }>({
+    ...control,
+    url: "/api/v1/uploads/standalone",
+    file,
+    fallbackError: i18n.t("documentsDocumentFormDialog.errors.uploadError"),
+  });
   return data.attachment;
 }

@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
+import { UploadProgressCard } from "@/components/upload-progress";
 import {
   Table,
   TableBody,
@@ -48,6 +49,7 @@ import {
   useUploadContractScan,
 } from "@/lib/api/contracts";
 import type { Contract, ContractTemplate } from "@/lib/api/types";
+import { isUploadCancelled, useFileUpload } from "@/lib/upload";
 
 const TEMPLATE_LABEL_KEY: Record<ContractTemplate, string> = {
   "4_plus_2": "verify.template.fourPlusTwo",
@@ -73,6 +75,7 @@ function ContractDetailBody({ initial, onClose }: { initial: Contract; onClose: 
 
   const gen = useGenerateContractPdf();
   const upload = useUploadContractScan();
+  const scanUpload = useFileUpload();
   const revoke = useRevokeContract();
   const archive = useArchiveContract();
   const unarchive = useUnarchiveContract();
@@ -118,10 +121,12 @@ function ContractDetailBody({ initial, onClose }: { initial: Contract; onClose: 
   const handleUploadScan = async (file: File | null) => {
     if (!file) return;
     try {
-      await upload.mutateAsync({ id: contract.id, file });
+      await scanUpload.run(file, (control) =>
+        upload.mutateAsync({ id: contract.id, file, ...control }),
+      );
       toast.success(t("contractsContractDetailDialog.scanUploaded"));
     } catch (e) {
-      toast.error(errorMessage(e));
+      if (!isUploadCancelled(e)) toast.error(errorMessage(e));
     } finally {
       // Xuddi shu faylni qayta tanlash ham onChange'ni chaqirsin
       if (fileRef.current) fileRef.current.value = "";
@@ -249,9 +254,9 @@ function ContractDetailBody({ initial, onClose }: { initial: Contract; onClose: 
                 <Button
                   variant="outline"
                   onClick={() => fileRef.current?.click()}
-                  disabled={upload.isPending}
+                  disabled={upload.isPending || scanUpload.isUploading}
                 >
-                  {upload.isPending ? (
+                  {upload.isPending || scanUpload.isUploading ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <Upload className="h-4 w-4" />
@@ -312,6 +317,10 @@ function ContractDetailBody({ initial, onClose }: { initial: Contract; onClose: 
               </Button>
             )}
           </div>
+
+          {scanUpload.state && (
+            <UploadProgressCard state={scanUpload.state} onCancel={scanUpload.cancel} />
+          )}
 
           {revokeMode && (
             <Alert>

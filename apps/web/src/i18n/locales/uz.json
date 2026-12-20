@@ -1368,9 +1368,10 @@
     "deleteTitle": "Faylni o'chirish",
     "dropHint": "Faylni shu yerga olib keling yoki bosing",
     "empty": "Fayl biriktirilmagan",
-    "fileTypes": "PDF, JPG, PNG, DOC, DOCX (max 10 MB)",
+    "fileTypes": "PDF, JPG, PNG, DOC, DOCX",
     "fileUploaded": "{{name}} yuklandi",
-    "title": "Biriktirilgan fayllar ({{n}})"
+    "title": "Biriktirilgan fayllar ({{n}})",
+    "fileTypesMax": "PDF, JPG, PNG, DOC, DOCX (max {{max}})"
   },
   "attendanceAttendanceStatusBadge": {
     "status": {
@@ -4428,5 +4429,18 @@
         }
       }
     }
+  },
+  "upload": {
+    "tooLarge": "Fayl {{size}}, ruxsat etilgani {{max}}. Faylni kichikroq sifatda skanerlang yoki siqib, qayta yuklang.",
+    "rejectedTooLarge": "Server faylni qabul qilmadi — fayl juda katta ({{size}}). Kichikroq fayl yuklang.",
+    "connectionLost": "Yuklash paytida aloqa uzildi (fayl {{size}}). Wi-Fi'ga ulaning yoki faylni kichikroq sifatda skanerlang.",
+    "noResponse": "Fayl yuborildi, lekin serverdan javob kelmadi (fayl {{size}}). Internetni tekshirib, qayta urinib ko'ring.",
+    "cancelled": "Yuklash bekor qilindi",
+    "uploading": "Yuklanmoqda",
+    "uploadingAttempt": "Yuklanmoqda (urinish {{attempt}}/{{max}})",
+    "processing": "Server faylni saqlamoqda…",
+    "retrying": "Aloqa uzildi — qayta urinilmoqda ({{attempt}}/{{max}})…",
+    "cancel": "Bekor qilish",
+    "limitHint": "Eng katta hajm: {{max}}"
   }
 }

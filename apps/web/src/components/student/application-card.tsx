@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { formatTashkentDateTime } from "@/components/attendance/attendance-date-utils";
 import { describeRequestError } from "@/components/attendance/request-error";
 import { FilePreviewModal, type PreviewFile } from "@/components/file-preview-modal";
+import { UploadProgressCard } from "@/components/upload-progress";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -51,6 +52,7 @@ import {
   useUploadApplicationScan,
   type PracticeApplication,
 } from "@/lib/api/applications";
+import { isUploadCancelled, useFileUpload, type FileUploadState } from "@/lib/upload";
 
 const STATUS: Record<
   string,
@@ -113,6 +115,8 @@ export function StudentApplicationCard() {
   const { t } = useTranslation();
   const { data, isPending } = useMyApplications();
   const uploadScan = useUploadApplicationScan();
+  // Jarayon (progress) va «Bekor qilish» — bir vaqtda bitta skan yuklanadi
+  const scanUpload = useFileUpload();
   const [mode, setMode] = useState<DialogMode | null>(null);
   // Yuklangan skan ilova ichida ko'rsatiladi (telefonda "yuklab olish" faylni ko'rsatmasdi);
   // yuklab olish tugmasi preview oynasining o'zida
@@ -155,25 +159,26 @@ export function StudentApplicationCard() {
       return;
     }
     setStatus(a.id, { kind: "uploading", fileName: file.name, size: file.size });
-    uploadScan.mutate(
-      { id: a.id, file },
-      {
-        onSuccess: () => {
-          setStatus(a.id, {
-            kind: "success",
-            fileName: file.name,
-            size: file.size,
-            at: Date.now(),
-          });
-          toast.success(t("studentApplicationCard.scanUploaded"));
-        },
-        onError: (err) => {
-          const message = describeRequestError(err, t);
-          setStatus(a.id, { kind: "error", fileName: file.name, message });
-          toast.error(message, { duration: 10_000 });
-        },
-      },
-    );
+    scanUpload
+      .run(file, (control) => uploadScan.mutateAsync({ id: a.id, file, ...control }))
+      .then(() => {
+        setStatus(a.id, {
+          kind: "success",
+          fileName: file.name,
+          size: file.size,
+          at: Date.now(),
+        });
+        toast.success(t("studentApplicationCard.scanUploaded"));
+      })
+      .catch((err: unknown) => {
+        if (isUploadCancelled(err)) {
+          setStatus(a.id, null);
+          return;
+        }
+        const message = describeRequestError(err, t);
+        setStatus(a.id, { kind: "error", fileName: file.name, message });
+        toast.error(message, { duration: 10_000 });
+      });
   };
 
   return (
@@ -333,7 +338,12 @@ export function StudentApplicationCard() {
                     </Label>
                   </div>
 
-                  <ScanStatusLine app={a} status={scanStatus[a.id]} />
+                  <ScanStatusLine
+                    app={a}
+                    status={scanStatus[a.id]}
+                    upload={isUploading ? scanUpload.state : null}
+                    onCancel={scanUpload.cancel}
+                  />
                 </div>
               )}
               {a.status === "approved" && !a.contract_number && a.qr_token && (
@@ -365,11 +375,19 @@ export function StudentApplicationCard() {
 function ScanStatusLine({
   app,
   status,
+  upload,
+  onCancel,
 }: {
   app: PracticeApplication;
   status: ScanStatus | undefined;
+  /** Yuklanayotgan fayl jarayoni — bo'lsa progress kartasi va «Bekor qilish» */
+  upload?: FileUploadState | null;
+  onCancel?: () => void;
 }) {
   const { t } = useTranslation();
+  if (status?.kind === "uploading" && upload && onCancel) {
+    return <UploadProgressCard state={upload} onCancel={onCancel} />;
+  }
   if (status?.kind === "uploading") {
     return (
       <div className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">

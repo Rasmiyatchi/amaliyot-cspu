@@ -17,6 +17,7 @@ import type {
   Paginated,
   UUID,
 } from "@/lib/api/types";
+import { CONTRACT_SCAN_MAX_BYTES, uploadFile, type UploadControl } from "@/lib/upload";
 
 export type ContractFilters = {
   organization_id?: UUID;
@@ -121,13 +122,14 @@ export function useGenerateContractPdf() {
 export function useUploadContractScan() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, file }: { id: UUID; file: File }) => {
-      const fd = new FormData();
-      fd.append("file", file);
-      return api
-        .post(`v1/contracts/${id}/upload-scan`, { body: fd, timeout: 60_000 })
-        .json<Contract>();
-    },
+    mutationFn: ({ id, file, ...control }: UploadControl & { id: UUID; file: File }) =>
+      uploadFile<Contract>({
+        ...control,
+        url: `/api/v1/contracts/${id}/upload-scan`,
+        file,
+        maxBytes: CONTRACT_SCAN_MAX_BYTES,
+        fallbackError: i18n.t("apiFiles.uploadFailed"),
+      }),
     onSuccess: () => qc.invalidateQueries({ queryKey: contractKeys.all }),
   });
 }

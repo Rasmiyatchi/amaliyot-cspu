@@ -15,6 +15,7 @@ import { toast } from "sonner";
 
 import { formatTashkentDate } from "@/components/attendance/attendance-date-utils";
 import { describeRequestError } from "@/components/attendance/request-error";
+import { UploadLimitHint, UploadProgressCard } from "@/components/upload-progress";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,7 @@ import {
 import { downloadAttachment } from "@/lib/api/uploads";
 import type { Attachment } from "@/lib/api/uploads";
 import type { UUID } from "@/lib/api/types";
+import { isUploadCancelled, useFileUpload, useUploadLimit } from "@/lib/upload";
 import { dateLocale } from "@/i18n";
 
 const STATUS_LABEL: Record<FinalReportStatus, string> = {
@@ -81,21 +83,23 @@ export function FinalReportCard({
   const del = useDeleteFinalReport();
   const [title, setTitle] = useState(() => t("studentFinalReportCard.title"));
   const [attachment, setAttachment] = useState<Attachment | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const fileUpload = useFileUpload();
+  const maxBytes = useUploadLimit();
+  const uploading = fileUpload.isUploading;
   const [downloading, setDownloading] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const handleFile = async (file: File) => {
-    setUploading(true);
     try {
-      const att = await uploadStandaloneFile(file);
+      const att = await fileUpload.run(file, (control) =>
+        uploadStandaloneFile(file, { ...control, maxBytes }),
+      );
       setAttachment(att);
       toast.success(t("studentFinalReportCard.toasts.fileUploaded"));
     } catch (e) {
+      if (isUploadCancelled(e)) return;
       toast.error(describeRequestError(e, t, "studentFinalReportCard.errors.uploadError"));
-    } finally {
-      setUploading(false);
     }
   };
 
@@ -323,7 +327,9 @@ export function FinalReportCard({
                   e.target.value = "";
                 }}
               />
-              {attachment ? (
+              {fileUpload.state ? (
+                <UploadProgressCard state={fileUpload.state} onCancel={fileUpload.cancel} />
+              ) : attachment ? (
                 <div className="flex items-center gap-2 rounded-md border border-border bg-muted/30 p-2">
                   <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
                   <div className="flex-1 min-w-0">
@@ -337,24 +343,18 @@ export function FinalReportCard({
                   </Button>
                 </div>
               ) : (
-                <Button
-                  variant="outline"
-                  className="h-20 w-full border-dashed"
-                  onClick={() => fileRef.current?.click()}
-                  disabled={busy}
-                >
-                  {uploading ? (
-                    <>
-                      <Loader2 className="h-5 w-5 animate-spin" />
-                      {t("common.loading")}
-                    </>
-                  ) : (
-                    <>
-                      <Upload className="h-5 w-5" />
-                      {t("studentFinalReportCard.chooseFile")}
-                    </>
-                  )}
-                </Button>
+                <>
+                  <Button
+                    variant="outline"
+                    className="h-20 w-full border-dashed"
+                    onClick={() => fileRef.current?.click()}
+                    disabled={busy}
+                  >
+                    <Upload className="h-5 w-5" />
+                    {t("studentFinalReportCard.chooseFile")}
+                  </Button>
+                  <UploadLimitHint maxBytes={maxBytes} />
+                </>
               )}
             </div>
             <Button className="w-full" onClick={handleSubmit} disabled={busy || !attachment}>
