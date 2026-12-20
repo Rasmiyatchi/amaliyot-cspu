@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { useDebounce } from "@/hooks/use-debounce";
@@ -80,7 +81,9 @@ export function ContractsPage() {
   const { t } = useTranslation();
   // Boshlang'ich holat "Barchasi" tabiga mos (avval filtr bo'sh edi va arxiv ham chiqardi)
   const [filters, setFilters] = useState<ContractFilters>({ status: ALL_STATUSES });
-  const [searchInput, setSearchInput] = useState("");
+  // Monitoring havolasi: ?tab=official&search=<raqam> — boshlang'ich tab va qidiruv
+  const [searchParams] = useSearchParams();
+  const [searchInput, setSearchInput] = useState(() => searchParams.get("search") ?? "");
   const debouncedSearch = useDebounce(searchInput, 300);
   const [page, setPage] = useState(1);
   const [statusTab, setStatusTab] = useState(ALL);
@@ -91,7 +94,9 @@ export function ContractsPage() {
   const [previewFile, setPreviewFile] = useState<PreviewFile | null>(null);
 
   // Ikki xil shartnoma turi uchun tab
-  const [sourceTab, setSourceTab] = useState<"official" | "application">("application");
+  const [sourceTab, setSourceTab] = useState<"official" | "application">(() =>
+    searchParams.get("tab") === "official" ? "official" : "application",
+  );
   const [confirmTarget, setConfirmTarget] = useState<{
     type: "official" | "application";
     action: "archive" | "unarchive" | "delete";

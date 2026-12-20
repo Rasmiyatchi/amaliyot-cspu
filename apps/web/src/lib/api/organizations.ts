@@ -8,12 +8,15 @@ import type {
   Paginated,
   UUID,
 } from "@/lib/api/types";
+import type { OrganizationIssue } from "@/lib/monitoring-filters";
 
 export type OrganizationFilters = {
   search?: string;
   kind?: OrganizationKind;
   region?: string;
   is_active?: boolean;
+  /** Ma'lumot sifati muammosi (monitoring → «Tuzatish») */
+  issue?: OrganizationIssue;
 };
 
 export const orgKeys = {
@@ -31,6 +34,7 @@ function qs(filters: OrganizationFilters, page: number, pageSize: number): strin
   if (filters.kind) p.set("kind", filters.kind);
   if (filters.region) p.set("region", filters.region);
   if (filters.is_active !== undefined) p.set("is_active", String(filters.is_active));
+  if (filters.issue) p.set("issue", filters.issue);
   return p.toString();
 }
 

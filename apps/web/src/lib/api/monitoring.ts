@@ -2,12 +2,21 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import i18n from "@/i18n";
 import { api, downloadFile } from "@/lib/api";
-import type { ISODate, ISODateTime, Semester, TaskStatus, UUID } from "@/lib/api/types";
+import type {
+  ContractStatus,
+  ISODate,
+  ISODateTime,
+  OrganizationKind,
+  Semester,
+  TaskStatus,
+  UUID,
+} from "@/lib/api/types";
 import {
   MONITORING_REFRESH_MS,
   monitoringApiParams,
   type MonitoringFilters,
   type MonitoringSection,
+  type OrganizationIssue,
 } from "@/lib/monitoring-filters";
 
 /** Monitoring markazi (TZ 2026-12-20): «Topshiriqlar», «Rahbarlar», «Obyektlar» bo'limlari. */
@@ -16,6 +25,7 @@ export const monitoringKeys = {
   section: (section: MonitoringSection, qs: string) =>
     [...monitoringKeys.all, section, qs] as const,
   taskItems: (qs: string) => [...monitoringKeys.all, "task-items", qs] as const,
+  objectItems: (qs: string) => [...monitoringKeys.all, "object-items", qs] as const,
 };
 
 export type MonitoringCount = { count: number; percent: number | null };
@@ -251,6 +261,149 @@ export function useRemindSupervisors(filters: MonitoringFilters) {
         })
         .json<ReminderResult>(),
     onSuccess: () => qc.invalidateQueries({ queryKey: monitoringKeys.all }),
+  });
+}
+
+// ─── Obyektlar holati (TZ 3.3) ───────────────────────────────────────────────
+
+export type OccupancyKey = "empty" | "p1_49" | "p50_79" | "p80_99" | "full" | "unset";
+export type RequisiteField =
+  | "inn"
+  | "bank_name"
+  | "bank_account"
+  | "bank_mfo"
+  | "director_full_name";
+export type ObjectItemKey =
+  | "all"
+  | "with_students"
+  | OccupancyKey
+  | OrganizationIssue
+  | "low_attendance";
+
+export type MonitoringObjectRow = {
+  organization_id: UUID;
+  name: string;
+  kind: OrganizationKind;
+  region: string;
+  district: string | null;
+  students: number;
+  capacity: number | null;
+  occupancy: OccupancyKey;
+  occupancy_percent: number | null;
+  has_geo: boolean;
+  geo_radius_m: number | null;
+  missing_requisites: RequisiteField[];
+  issues: OrganizationIssue[];
+  attendance_percent: number | null;
+  /** Davomati hisoblangan talabalar soni */
+  attendance_students: number;
+};
+
+export type MonitoringRegionCounts = { organizations: number; students: number; empty: number };
+
+export type MonitoringRegionRow = MonitoringRegionCounts & {
+  region: string;
+  districts: (MonitoringRegionCounts & { district: string | null })[];
+};
+
+export type MonitoringContractEnding = {
+  contract_id: UUID;
+  number: string;
+  organization_id: UUID;
+  organization_name: string;
+  start_date: ISODate;
+  end_date: ISODate;
+  days_left: number;
+  status: Extract<ContractStatus, "generated" | "active">;
+  students: number;
+};
+
+export type MonitoringObjects = {
+  today: ISODate;
+  filters_summary: string;
+  thresholds: {
+    large_radius_m: number;
+    min_attendance_students: number;
+    contract_ending_days: number;
+  };
+  cards: {
+    organizations: number;
+    with_students: number;
+    empty: number;
+    full: number;
+    areas: number;
+    areas_with_students: number;
+    students: number;
+  };
+  occupancy: { key: OccupancyKey; count: number }[];
+  quality: Record<OrganizationIssue, number> & {
+    duplicate_groups: number;
+    missing_requisites: Record<RequisiteField, number>;
+  };
+  low_attendance: MonitoringObjectRow[];
+  low_attendance_total: number;
+  regions: MonitoringRegionRow[];
+  kinds: {
+    kind: OrganizationKind;
+    organizations: number;
+    students: number;
+    empty: number;
+    full: number;
+  }[];
+  contracts_ending: MonitoringContractEnding[];
+};
+
+export type MonitoringObjectItems = {
+  items: MonitoringObjectRow[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
+export function useMonitoringObjects(filters: MonitoringFilters, enabled: boolean) {
+  const qs = monitoringApiParams(filters).toString();
+  return useQuery({
+    queryKey: monitoringKeys.section("objects", qs),
+    queryFn: () => api.get(`v1/stats/monitoring/objects?${qs}`).json<MonitoringObjects>(),
+    enabled,
+    refetchInterval: MONITORING_REFRESH_MS,
+    placeholderData: (prev) => prev,
+    staleTime: 60_000,
+  });
+}
+
+export type ObjectItemsQuery = {
+  key: ObjectItemKey;
+  kind?: OrganizationKind;
+  /** Ko'rsatilmaganlar — `NOT_SPECIFIED` */
+  region?: string;
+  district?: string;
+  page: number;
+  pageSize: number;
+};
+
+/** Hudud jadvalida viloyati/tumani ko'rsatilmagan tashkilotlar (server `NOT_SPECIFIED`). */
+export const NOT_SPECIFIED = "__none__";
+
+export function useMonitoringObjectItems(
+  filters: MonitoringFilters,
+  query: ObjectItemsQuery | null,
+) {
+  const qs = query
+    ? monitoringApiParams(filters, {
+        key: query.key,
+        kind: query.kind,
+        region: query.region,
+        district: query.district,
+        page: query.page,
+        page_size: query.pageSize,
+      }).toString()
+    : "";
+  return useQuery({
+    queryKey: monitoringKeys.objectItems(qs),
+    queryFn: () => api.get(`v1/stats/monitoring/objects/items?${qs}`).json<MonitoringObjectItems>(),
+    enabled: !!query,
+    placeholderData: (prev) => prev,
   });
 }
 

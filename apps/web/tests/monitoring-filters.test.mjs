@@ -102,3 +102,23 @@ test("tekshirish vaqti soat yoki kunda", async () => {
   assert.deepEqual(reviewDurationParts(48), { n: 2, unit: "days" });
   assert.deepEqual(reviewDurationParts(60), { n: 2.5, unit: "days" });
 });
+
+test("obyektlar katalogi va shartnomalar havolalari", async () => {
+  const { objectsCatalogHref, contractsHref, isOrganizationIssue } =
+    await import("../src/lib/monitoring-filters.ts");
+  assert.equal(objectsCatalogHref(), "/admin/objects");
+  assert.equal(objectsCatalogHref({ tab: "areas" }), "/admin/objects?tab=areas");
+  assert.equal(objectsCatalogHref({ tab: "organizations" }), "/admin/objects");
+  const fix = new URL(objectsCatalogHref({ issue: "no_geo" }), "http://x");
+  assert.equal(fix.pathname, "/admin/objects");
+  assert.equal(fix.searchParams.get("issue"), "no_geo");
+  const named = new URL(objectsCatalogHref({ search: "48-maktab & bog'cha" }), "http://x");
+  assert.equal(named.searchParams.get("search"), "48-maktab & bog'cha");
+  const contract = new URL(contractsHref("CHDPU-4+2/2026"), "http://x");
+  assert.equal(contract.pathname, "/admin/contracts");
+  assert.equal(contract.searchParams.get("tab"), "official");
+  assert.equal(contract.searchParams.get("search"), "CHDPU-4+2/2026");
+  assert.equal(isOrganizationIssue("duplicates"), true);
+  assert.equal(isOrganizationIssue("boshqa"), false);
+  assert.equal(isOrganizationIssue(null), false);
+});

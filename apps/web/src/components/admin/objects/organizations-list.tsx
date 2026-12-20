@@ -2,6 +2,7 @@ import { HTTPError } from "ky";
 import { Download, Eye, Loader2, MapPin, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { OrganizationDetailDialog } from "@/components/admin/objects/organization-detail-dialog";
@@ -36,6 +37,7 @@ import {
   useOrganizations,
 } from "@/lib/api/organizations";
 import type { Organization, OrganizationKind } from "@/lib/api/types";
+import { isOrganizationIssue } from "@/lib/monitoring-filters";
 import { cn } from "@/lib/utils";
 
 const ALL = "__all__";
@@ -130,11 +132,21 @@ function KindChip({
   );
 }
 
+function readKind(value: string | null): OrganizationKind | undefined {
+  return KINDS.find((k) => k === value);
+}
+
 export function OrganizationsList() {
   const { t } = useTranslation();
-  const [searchInput, setSearchInput] = useState("");
-  const [regionInput, setRegionInput] = useState("");
-  const [kind, setKind] = useState<OrganizationKind | undefined>(undefined);
+  // Monitoring havolalari: ?issue= (ma'lumot sifati), ?search=, ?region=, ?kind= — boshlang'ich filtr
+  const [searchParams, setSearchParams] = useSearchParams();
+  const issueParam = searchParams.get("issue");
+  const issue = isOrganizationIssue(issueParam) ? issueParam : undefined;
+  const [searchInput, setSearchInput] = useState(() => searchParams.get("search") ?? "");
+  const [regionInput, setRegionInput] = useState(() => searchParams.get("region") ?? "");
+  const [kind, setKind] = useState<OrganizationKind | undefined>(() =>
+    readKind(searchParams.get("kind")),
+  );
   const [page, setPage] = useState(1);
   const [exporting, setExporting] = useState(false);
 
@@ -145,7 +157,7 @@ export function OrganizationsList() {
   const region = useDebounce(regionInput.trim(), 300);
 
   // Filtr o'zgarsa 1-sahifaga qaytamiz
-  const filterKey = `${search}|${region}|${kind ?? ""}`;
+  const filterKey = `${search}|${region}|${kind ?? ""}|${issue ?? ""}`;
   const [lastFilterKey, setLastFilterKey] = useState(filterKey);
   if (filterKey !== lastFilterKey) {
     setLastFilterKey(filterKey);
@@ -153,7 +165,7 @@ export function OrganizationsList() {
   }
 
   const { data, isPending, error, isFetching } = useOrganizations(
-    { search: search || undefined, region: region || undefined, kind },
+    { search: search || undefined, region: region || undefined, kind, issue },
     page,
     PAGE_SIZE,
   );
@@ -164,12 +176,24 @@ export function OrganizationsList() {
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<Organization | null>(null);
 
-  const hasActiveFilters = Boolean(searchInput || regionInput || kind !== undefined);
+  const hasActiveFilters = Boolean(searchInput || regionInput || kind !== undefined || issue);
+
+  const clearIssue = () => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("issue");
+        return next;
+      },
+      { replace: true },
+    );
+  };
 
   const handleClearFilters = () => {
     setSearchInput("");
     setRegionInput("");
     setKind(undefined);
+    if (issue) clearIssue();
   };
 
   const handleDelete = async () => {
@@ -190,6 +214,7 @@ export function OrganizationsList() {
         search: search || undefined,
         region: region || undefined,
         kind,
+        issue,
       });
       toast.success(t("objectsOrganizationsList.excelDownloaded"));
     } catch (e) {
@@ -225,6 +250,29 @@ export function OrganizationsList() {
           />
         ))}
       </div>
+
+      {/* Monitoring → «Tuzatish»: ma'lumot sifati filtri */}
+      {issue && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
+          <span className="font-semibold text-amber-700 dark:text-amber-400">
+            {t("objectsOrganizationsList.issueFilter", {
+              issue: t(`objectsOrganizationsList.issues.${issue}`),
+            })}
+          </span>
+          <span className="text-muted-foreground">
+            {t(`objectsOrganizationsList.issueHints.${issue}`)}
+          </span>
+          <button
+            type="button"
+            onClick={clearIssue}
+            aria-label={t("common.clear")}
+            className="ml-auto inline-flex items-center gap-1 rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <X className="h-3.5 w-3.5" />
+            {t("common.clear")}
+          </button>
+        </div>
+      )}
 
       {/* 2. Filtrlar va amallar */}
       <div className="flex flex-wrap items-center gap-2">

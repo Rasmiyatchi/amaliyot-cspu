@@ -28,6 +28,7 @@ from app.services.import_templates import (
     build_organizations_xlsx,
     build_student_credentials_xlsx,
 )
+from app.services.organization_quality import OrganizationIssue
 
 router = APIRouter(prefix="/exports", tags=["exports"])
 
@@ -242,9 +243,10 @@ async def export_organizations(
     search: str | None = None,
     kind: OrganizationKind | None = None,
     region: str | None = None,
+    issue: OrganizationIssue | None = None,
 ) -> Response:
     items, _total = await org_svc.list_organizations(
-        db, offset=0, limit=10000, search=search, kind=kind, region=region
+        db, offset=0, limit=10000, search=search, kind=kind, region=region, issue=issue
     )
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     return Response(

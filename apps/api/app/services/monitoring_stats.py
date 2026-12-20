@@ -16,7 +16,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import Request
-from sqlalchemy import Date, DateTime, Integer, cast, func, literal, or_, select
+from sqlalchemy import Date, DateTime, Integer, case, cast, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
@@ -24,10 +24,13 @@ from sqlalchemy.sql.selectable import CTE
 
 from app.core.clock import UZB_TZ, today_uzb
 from app.models.academic import Department, Direction, Faculty, Group
+from app.models.area import Area
 from app.models.attendance import AttendanceDay
+from app.models.contract import Contract
 from app.models.enums import (
     AssignmentStatus,
     AttendanceDayStatus,
+    ContractStatus,
     FinalReportStatus,
     JournalStatus,
     NotificationType,
@@ -35,6 +38,7 @@ from app.models.enums import (
 )
 from app.models.final_report import FinalReport
 from app.models.notification import Notification
+from app.models.organization import Organization
 from app.models.practice_assignment import PracticeAssignment
 from app.models.refresh_token import RefreshToken
 from app.models.student import Student
@@ -43,6 +47,7 @@ from app.models.task import JournalEntry, LessonAnalysis, Task, TaskTemplate
 from app.models.user import User
 from app.services import audit_log
 from app.services import notification as notification_svc
+from app.services import organization_quality as oq
 from app.services.attendance_stats import compute_percent
 from app.services.excel_reports import Column, ResolvedFilters, Sheet, full_name
 from app.services.pending_reviews import ACTIVE_COMPLETED_STATUSES
@@ -604,6 +609,55 @@ def reminder_text(pending: int, oldest_days: int) -> str:
     return f"Sizda {pending} ta tekshirilmagan ish bor, eng eskisi {oldest_days} kun kutmoqda."
 
 
+async def _attendance_by(
+    db: AsyncSession, scope: CTE, key: str, today: date
+) -> dict[UUID, list[tuple[UUID, int]]]:
+    """Qamrovdagi har biriktirish davomat foizi (bugungacha), `key` ustuni bo'yicha guruhlab:
+    {kalit: [(talaba, foiz), ...]}. Hali boshlanmagan amaliyot (foiz yo'q) kirmaydi.
+    Faqat o'qish — `sync_missed_attendance_days` chaqirilmaydi."""
+    col = scope.c[key]
+    att = (
+        select(
+            AttendanceDay.assignment_id.label("aid"),
+            func.count()
+            .filter(AttendanceDay.status == AttendanceDayStatus.GREEN, AttendanceDay.date <= today)
+            .label("green"),
+            func.count().filter(AttendanceDay.date <= today).label("records"),
+        )
+        .join(scope, scope.c.assignment_id == AttendanceDay.assignment_id)
+        .group_by(AttendanceDay.assignment_id)
+        .subquery()
+    )
+    out: dict[UUID, list[tuple[UUID, int]]] = {}
+    for r in (
+        await db.execute(
+            select(
+                col.label("k"),
+                scope.c.student_id,
+                scope.c.start_date,
+                scope.c.end_date,
+                scope.c.required_weekdays,
+                func.coalesce(att.c.green, 0).label("green"),
+                func.coalesce(att.c.records, 0).label("records"),
+            )
+            .select_from(scope)
+            .outerjoin(att, att.c.aid == scope.c.assignment_id)
+            .where(col.is_not(None))
+        )
+    ).all():
+        percent = compute_percent(
+            green=int(r.green),
+            record_total=int(r.records),
+            start=r.start_date,
+            end=r.end_date,
+            weekdays=r.required_weekdays,
+            upto=today,
+        )
+        if percent is not None:
+            out.setdefault(r.k, []).append((r.student_id, percent))
+    return out
+
+
 def days_since(ts: datetime | None, today: date) -> int | None:
     """Vaqt belgisidan bugungacha (Toshkent kuni bo'yicha) o'tgan kunlar."""
     if ts is None:
@@ -803,44 +857,7 @@ async def _supervisor_rows(
     }
 
     # Talabalar davomati (bugungacha; yozuv yaratilmaydi) — biriktirishlar foizining o'rtachasi
-    att = (
-        select(
-            AttendanceDay.assignment_id.label("aid"),
-            func.count()
-            .filter(AttendanceDay.status == AttendanceDayStatus.GREEN, AttendanceDay.date <= today)
-            .label("green"),
-            func.count().filter(AttendanceDay.date <= today).label("records"),
-        )
-        .join(scope, scope.c.assignment_id == AttendanceDay.assignment_id)
-        .group_by(AttendanceDay.assignment_id)
-        .subquery()
-    )
-    percents: dict[UUID, list[int]] = {}
-    for r in (
-        await db.execute(
-            select(
-                scope.c.supervisor_id,
-                scope.c.start_date,
-                scope.c.end_date,
-                scope.c.required_weekdays,
-                func.coalesce(att.c.green, 0).label("green"),
-                func.coalesce(att.c.records, 0).label("records"),
-            )
-            .select_from(scope)
-            .outerjoin(att, att.c.aid == scope.c.assignment_id)
-            .where(has_sup)
-        )
-    ).all():
-        percent = compute_percent(
-            green=int(r.green),
-            record_total=int(r.records),
-            start=r.start_date,
-            end=r.end_date,
-            weekdays=r.required_weekdays,
-            upto=today,
-        )
-        if percent is not None:
-            percents.setdefault(r.supervisor_id, []).append(percent)
+    percents = await _attendance_by(db, scope, "supervisor_id", today)
 
     out: list[dict[str, Any]] = []
     for s in sups:
@@ -854,7 +871,7 @@ async def _supervisor_rows(
             default=None,
         )
         reviewed, secs = review_time.get(s.user_id, (0, 0.0))
-        pcts = percents.get(s.id, [])
+        pcts = [p for _, p in percents.get(s.id, [])]
         row = {
             "supervisor_id": s.id,
             "user_id": s.user_id,
@@ -1174,3 +1191,516 @@ async def supervisors_excel_data(
     """Excel uchun: kartalar + barcha rahbarlar (holati bo'yicha saralangan)."""
     rows = await _supervisor_rows(db, rf, today_uzb())
     return _supervisors_summary(rows), sort_supervisors(rows, "status", False)
+
+
+# ─── 3.3 Obyektlar holati ─────────────────────────────────────────────────────
+
+#: Davomati eng past obyektlar: kamida shuncha talabasining davomati hisoblangan bo'lsin
+MIN_ATTENDANCE_STUDENTS = 3
+LOW_ATTENDANCE_TOP = 10
+#: Shartnomalar: shuncha kun ichida tugaydiganlar (imzo kutilayotgan yoki faol)
+CONTRACT_ENDING_DAYS = 30
+CONTRACT_ENDING_STATUSES = (ContractStatus.GENERATED, ContractStatus.ACTIVE)
+#: Hudud jadvalida viloyati yoki tumani ko'rsatilmagan tashkilotlar — ro'yxat filtri qiymati
+NOT_SPECIFIED = "__none__"
+
+OccupancyKey = Literal["empty", "p1_49", "p50_79", "p80_99", "full", "unset"]
+OCCUPANCY_KEYS: tuple[OccupancyKey, ...] = ("empty", "p1_49", "p50_79", "p80_99", "full", "unset")
+OCCUPANCY_LABELS: dict[str, str] = {
+    "empty": "Bo'sh",
+    "p1_49": "1–49%",
+    "p50_79": "50–79%",
+    "p80_99": "80–99%",
+    "full": "To'lgan (100% va undan ko'p)",
+    "unset": "Sig'im kiritilmagan",
+}
+#: Obyektlar ro'yxati (karta, guruh, sifat bandi yoki jadval qatori bosilganda) — kalit
+ObjectItemKey = Literal[
+    "all",
+    "with_students",
+    "empty",
+    "p1_49",
+    "p50_79",
+    "p80_99",
+    "full",
+    "unset",
+    "no_geo",
+    "large_radius",
+    "incomplete_requisites",
+    "duplicates",
+    "low_attendance",
+]
+KIND_LABELS: dict[str, str] = {
+    "school": "Maktab",
+    "mtt": "MTT",
+    "lyceum": "Litsey",
+    "college": "Kollej / Texnikum",
+    "university": "OTM",
+    "state_organization": "Davlat tashkiloti",
+    "private_organization": "Xususiy tashkilot",
+    "company": "Korxona / Tashkilot",
+    "other": "Boshqa",
+}
+CONTRACT_STATUS_LABELS: dict[str, str] = {"generated": "Imzo kutilmoqda", "active": "Faol"}
+
+
+def occupancy_key(students: int, capacity: int | None) -> OccupancyKey:
+    """Bandlik guruhi (TZ 3.3): bo'sh → sig'im kiritilmagan → 1–49% → 50–79% → 80–99% →
+    to'lgan (talabalar soni sig'imga teng yoki ko'p). Chegaralar butun sonlarda aniq."""
+    if students <= 0:
+        return "empty"
+    if not capacity or capacity <= 0:
+        return "unset"
+    if students >= capacity:
+        return "full"
+    if students * 100 < capacity * 50:
+        return "p1_49"
+    if students * 100 < capacity * 80:
+        return "p50_79"
+    return "p80_99"
+
+
+async def _object_rows(db: AsyncSession, rf: ResolvedFilters, today: date) -> list[dict[str, Any]]:
+    """Faol tashkilotlar: qamrovdagi talabalar, bandlik, davomat va ma'lumot sifati.
+
+    Talabalar, bandlik va davomat — tanlangan qamrov bo'yicha; sifat bandlari (radius,
+    rekvizit, dublikat) — tashkilot ma'lumotining o'zi, «Joylashuvi yo'q» esa faqat qamrovda
+    talabasi borlar uchun (TZ 3.3). Faqat o'qish."""
+    orgs = (
+        await db.execute(
+            select(*oq.QUALITY_COLUMNS, Organization.kind, Organization.capacity).where(
+                Organization.is_active.is_(True)
+            )
+        )
+    ).all()
+    if not orgs:
+        return []
+    scope = scope_cte(rf)
+    has_org = scope.c.organization_id.is_not(None)
+    # Bir talabaning ikki semestri — bitta talaba
+    students: dict[UUID, int] = {
+        oid: int(n)
+        for oid, n in (
+            await db.execute(
+                select(scope.c.organization_id, func.count(func.distinct(scope.c.student_id)))
+                .where(has_org)
+                .group_by(scope.c.organization_id)
+            )
+        ).all()
+    }
+    attendance = await _attendance_by(db, scope, "organization_id", today)
+    duplicates = oq.duplicate_ids(orgs)
+
+    out: list[dict[str, Any]] = []
+    for o in orgs:
+        n = students.get(o.id, 0)
+        att = attendance.get(o.id, [])
+        percents = [p for _, p in att]
+        capacity = int(o.capacity) if o.capacity is not None else None
+        missing = oq.missing_requisites(o)
+        geo = oq.has_geo(o)
+        flags = {
+            "no_geo": not geo and n > 0,
+            "large_radius": oq.large_radius(o),
+            "incomplete_requisites": bool(missing),
+            "duplicates": o.id in duplicates,
+        }
+        out.append(
+            {
+                "organization_id": o.id,
+                "name": o.name,
+                "kind": str(o.kind),
+                "region": (o.region or "").strip(),
+                "district": (o.district or "").strip() or None,
+                "students": n,
+                "capacity": capacity,
+                "occupancy": occupancy_key(n, capacity),
+                "occupancy_percent": (
+                    round(n * 100 / capacity) if capacity is not None and capacity > 0 else None
+                ),
+                "has_geo": geo,
+                "geo_radius_m": o.geo_radius_m,
+                "missing_requisites": missing,
+                "issues": [k for k in oq.ORGANIZATION_ISSUES if flags[k]],
+                "attendance_percent": round(sum(percents) / len(percents)) if percents else None,
+                "attendance_students": len({sid for sid, _ in att}),
+                "_dup_key": oq.duplicate_key(o.name, o.district, o.region),
+            }
+        )
+    return out
+
+
+def _low_attendance(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Davomati hisoblangan talabasi `MIN_ATTENDANCE_STUDENTS` dan kam bo'lmaganlar, eng pasti
+    birinchi."""
+    eligible = [
+        r
+        for r in rows
+        if r["attendance_percent"] is not None
+        and r["attendance_students"] >= MIN_ATTENDANCE_STUDENTS
+    ]
+    return sorted(eligible, key=lambda r: (r["attendance_percent"], -r["students"], r["name"]))
+
+
+def _regions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Viloyat → tuman: tashkilotlar, qamrovdagi talabalar, bo'sh tashkilotlar."""
+    regions: dict[str, dict[str, Any]] = {}
+    districts: dict[str, dict[str | None, dict[str, Any]]] = {}
+    for r in rows:
+        reg = regions.setdefault(
+            r["region"], {"region": r["region"], "organizations": 0, "students": 0, "empty": 0}
+        )
+        dist = districts.setdefault(r["region"], {}).setdefault(
+            r["district"],
+            {"district": r["district"], "organizations": 0, "students": 0, "empty": 0},
+        )
+        for node in (reg, dist):
+            node["organizations"] += 1
+            node["students"] += r["students"]
+            node["empty"] += int(r["students"] == 0)
+
+    def order(node: dict[str, Any], name: str | None) -> tuple[int, int, bool, str]:
+        return (-node["students"], -node["organizations"], name is None, (name or "").lower())
+
+    return [
+        {
+            **reg,
+            "districts": sorted(districts[key].values(), key=lambda d: order(d, d["district"])),
+        }
+        for key, reg in sorted(regions.items(), key=lambda kv: order(kv[1], kv[0] or None))
+    ]
+
+
+def _kinds(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    kinds: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        k = kinds.setdefault(
+            r["kind"], {"kind": r["kind"], "organizations": 0, "students": 0, "empty": 0, "full": 0}
+        )
+        k["organizations"] += 1
+        k["students"] += r["students"]
+        k["empty"] += int(r["students"] == 0)
+        k["full"] += int(r["occupancy"] == "full")
+    return sorted(kinds.values(), key=lambda k: (-k["organizations"], k["kind"]))
+
+
+async def _area_counts(db: AsyncSession, rf: ResolvedFilters) -> tuple[int, int]:
+    """Ochiq (faol) hududlar va ulardan qamrovda talabasi borlari."""
+    total = int(
+        (await db.execute(select(func.count(Area.id)).where(Area.is_active.is_(True)))).scalar_one()
+    )
+    if not total:
+        return 0, 0
+    scope = scope_cte(rf)
+    hosting = int(
+        (
+            await db.execute(
+                select(func.count(func.distinct(scope.c.area_id)))
+                .select_from(scope)
+                .join(Area, Area.id == scope.c.area_id)
+                .where(Area.is_active.is_(True))
+            )
+        ).scalar_one()
+    )
+    return total, hosting
+
+
+async def _contracts_ending(
+    db: AsyncSession, rf: ResolvedFilters, today: date
+) -> list[dict[str, Any]]:
+    """`CONTRACT_ENDING_DAYS` kun ichida tugaydigan shartnomalar (imzo kutilayotgan yoki faol).
+    Yil va amaliyot turi — shartnomaning o'zidan; fakultet tanlansa — shu fakultet talabalari
+    biriktirilgan tashkilotlar shartnomalari. Semestr shartnomaga taalluqli emas."""
+    students = case(
+        (
+            func.jsonb_typeof(Contract.students) == "array",
+            func.jsonb_array_length(Contract.students),
+        ),
+        else_=0,
+    )
+    stmt = (
+        select(
+            Contract.id,
+            Contract.number,
+            Contract.organization_id,
+            Organization.name.label("organization_name"),
+            Contract.start_date,
+            Contract.end_date,
+            Contract.status,
+            students.label("students"),
+        )
+        .join(Organization, Organization.id == Contract.organization_id)
+        .where(
+            Contract.status.in_(CONTRACT_ENDING_STATUSES),
+            Contract.end_date >= today,
+            Contract.end_date <= today + timedelta(days=CONTRACT_ENDING_DAYS),
+        )
+        .order_by(Contract.end_date, Contract.number)
+    )
+    if rf.year_id is not None:
+        stmt = stmt.where(Contract.academic_year_id == rf.year_id)
+    if rf.practice_type_id is not None:
+        stmt = stmt.where(Contract.practice_type_id == rf.practice_type_id)
+    if rf.faculty_id is not None:
+        scope = scope_cte(rf)
+        stmt = stmt.where(
+            Contract.organization_id.in_(
+                select(scope.c.organization_id).where(scope.c.organization_id.is_not(None))
+            )
+        )
+    return [
+        {
+            "contract_id": r.id,
+            "number": r.number,
+            "organization_id": r.organization_id,
+            "organization_name": r.organization_name,
+            "start_date": r.start_date.isoformat(),
+            "end_date": r.end_date.isoformat(),
+            "days_left": (r.end_date - today).days,
+            "status": str(r.status),
+            "students": int(r.students or 0),
+        }
+        for r in (await db.execute(stmt)).all()
+    ]
+
+
+def _objects_summary(
+    rows: list[dict[str, Any]], areas: int, areas_with_students: int
+) -> dict[str, Any]:
+    occupancy = dict.fromkeys(OCCUPANCY_KEYS, 0)
+    for r in rows:
+        occupancy[r["occupancy"]] += 1
+    with_students = sum(1 for r in rows if r["students"] > 0)
+    return {
+        "thresholds": {
+            "large_radius_m": oq.LARGE_RADIUS_M,
+            "min_attendance_students": MIN_ATTENDANCE_STUDENTS,
+            "contract_ending_days": CONTRACT_ENDING_DAYS,
+        },
+        "cards": {
+            "organizations": len(rows),
+            "with_students": with_students,
+            "empty": len(rows) - with_students,
+            "full": occupancy["full"],
+            "areas": areas,
+            "areas_with_students": areas_with_students,
+            "students": sum(r["students"] for r in rows),
+        },
+        "occupancy": [{"key": k, "count": occupancy[k]} for k in OCCUPANCY_KEYS],
+        "quality": {
+            **{k: sum(1 for r in rows if k in r["issues"]) for k in oq.ORGANIZATION_ISSUES},
+            "duplicate_groups": len({r["_dup_key"] for r in rows if "duplicates" in r["issues"]}),
+            "missing_requisites": {
+                f: sum(1 for r in rows if f in r["missing_requisites"]) for f in oq.REQUISITE_FIELDS
+            },
+        },
+    }
+
+
+async def _objects_data(
+    db: AsyncSession, rf: ResolvedFilters
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    today = today_uzb()
+    rows = await _object_rows(db, rf, today)
+    areas, areas_with_students = await _area_counts(db, rf)
+    low = _low_attendance(rows)
+    data = {
+        "today": today.isoformat(),
+        "filters_summary": rf.summary,
+        **_objects_summary(rows, areas, areas_with_students),
+        "low_attendance": [_public(r) for r in low[:LOW_ATTENDANCE_TOP]],
+        "low_attendance_total": len(low),
+        "regions": _regions(rows),
+        "kinds": _kinds(rows),
+        "contracts_ending": await _contracts_ending(db, rf, today),
+    }
+    return data, rows
+
+
+async def objects_overview(db: AsyncSession, rf: ResolvedFilters) -> dict[str, Any]:
+    data, _rows = await _objects_data(db, rf)
+    return data
+
+
+def _object_matches(r: dict[str, Any], key: ObjectItemKey) -> bool:
+    match key:
+        case "all":
+            return True
+        case "with_students":
+            return bool(r["students"] > 0)
+        case "empty" | "p1_49" | "p50_79" | "p80_99" | "full" | "unset":
+            return bool(r["occupancy"] == key)
+        case "no_geo" | "large_radius" | "incomplete_requisites" | "duplicates":
+            return key in r["issues"]
+        case "low_attendance":
+            return (
+                r["attendance_percent"] is not None
+                and r["attendance_students"] >= MIN_ATTENDANCE_STUDENTS
+            )
+
+
+async def object_items(
+    db: AsyncSession,
+    rf: ResolvedFilters,
+    *,
+    key: ObjectItemKey = "all",
+    kind: str | None = None,
+    region: str | None = None,
+    district: str | None = None,
+    page: int = 1,
+    page_size: int = 25,
+) -> dict[str, Any]:
+    """Obyektlar ro'yxati: karta/guruh/sifat bandi kaliti + tur, viloyat, tuman (hudud
+    jadvalidagi aniq qiymat; ko'rsatilmaganlar — `NOT_SPECIFIED`)."""
+    rows = [r for r in await _object_rows(db, rf, today_uzb()) if _object_matches(r, key)]
+    if kind is not None:
+        rows = [r for r in rows if r["kind"] == kind]
+    if region is not None:
+        wanted_region = "" if region == NOT_SPECIFIED else region.strip()
+        rows = [r for r in rows if r["region"] == wanted_region]
+    if district is not None:
+        wanted = None if district == NOT_SPECIFIED else (district.strip() or None)
+        rows = [r for r in rows if r["district"] == wanted]
+    if key == "low_attendance":
+        rows.sort(key=lambda r: (r["attendance_percent"], -r["students"], r["name"]))
+    elif key == "duplicates":
+        rows.sort(key=lambda r: (r["_dup_key"], r["name"]))
+    else:
+        rows.sort(key=lambda r: (-r["students"], r["name"]))
+    start = (page - 1) * page_size
+    return {
+        "items": [_public(r) for r in rows[start : start + page_size]],
+        "total": len(rows),
+        "page": page,
+        "page_size": page_size,
+    }
+
+
+def objects_sheets(data: dict[str, Any], rows: list[dict[str, Any]], summary: str) -> list[Sheet]:
+    cards, quality = data["cards"], data["quality"]
+    summary_rows: list[list[Any]] = [
+        ["Hamkor tashkilotlar (faol)", cards["organizations"]],
+        ["Talaba bor", cards["with_students"]],
+        ["Bo'sh", cards["empty"]],
+        ["Sig'imi to'lgan", cards["full"]],
+        ["Ochiq hududlar", cards["areas"]],
+        ["Qamrovdagi talabalar (tashkilotlarda)", cards["students"]],
+        *[[f"Bandlik: {OCCUPANCY_LABELS[o['key']]}", o["count"]] for o in data["occupancy"]],
+        ["Talabasi bor, xaritada joylashuvi yo'q", quality["no_geo"]],
+        [f"Radiusi {oq.LARGE_RADIUS_M} m dan katta", quality["large_radius"]],
+        ["Rekvizitlari to'liq emas", quality["incomplete_requisites"]],
+        *[
+            [f"— {oq.REQUISITE_LABELS[f]} kiritilmagan", n]
+            for f, n in quality["missing_requisites"].items()
+        ],
+        ["Ehtimoliy dublikatlar (tashkilot)", quality["duplicates"]],
+        ["Ehtimoliy dublikatlar (guruh)", quality["duplicate_groups"]],
+        [
+            f"{CONTRACT_ENDING_DAYS} kun ichida tugaydigan shartnomalar",
+            len(data["contracts_ending"]),
+        ],
+    ]
+    ordered = sorted(rows, key=lambda r: (r["region"], r["district"] or "", r["name"]))
+    return [
+        Sheet(
+            title="Obyektlar holati",
+            sheet_name="Holat",
+            columns=[Column("Ko'rsatkich"), Column("Qiymat")],
+            rows=summary_rows,
+            filters_summary=summary,
+        ),
+        Sheet(
+            title="Obyektlar holati — tashkilotlar",
+            sheet_name="Tashkilotlar",
+            columns=[
+                Column("Tashkilot"),
+                Column("Turi"),
+                Column("Viloyat"),
+                Column("Tuman"),
+                Column("Talabalar"),
+                Column("Sig'im"),
+                Column("Bandlik", "0%"),
+                Column("Xaritada joylashuvi"),
+                Column("Radius, m"),
+                Column("Kiritilmagan rekvizitlar"),
+                Column("Ehtimoliy dublikat"),
+                Column("Davomat", "0%"),
+            ],
+            rows=[
+                [
+                    r["name"],
+                    KIND_LABELS.get(r["kind"], r["kind"]),
+                    r["region"] or None,
+                    r["district"],
+                    r["students"],
+                    r["capacity"],
+                    r["occupancy_percent"],
+                    "bor" if r["has_geo"] else "yo'q",
+                    r["geo_radius_m"],
+                    ", ".join(oq.REQUISITE_LABELS[f] for f in r["missing_requisites"]) or None,
+                    "ha" if "duplicates" in r["issues"] else None,
+                    r["attendance_percent"],
+                ]
+                for r in ordered
+            ],
+            filters_summary=summary,
+            totals={4: "SUM", 5: "SUM"},
+        ),
+        Sheet(
+            title="Obyektlar holati — hududlar",
+            sheet_name="Hududlar",
+            columns=[
+                Column("Viloyat"),
+                Column("Tuman"),
+                Column("Tashkilotlar"),
+                Column("Talabalar"),
+                Column("Bo'sh tashkilotlar"),
+            ],
+            rows=[
+                [
+                    reg["region"] or None,
+                    d["district"],
+                    d["organizations"],
+                    d["students"],
+                    d["empty"],
+                ]
+                for reg in data["regions"]
+                for d in reg["districts"]
+            ],
+            filters_summary=summary,
+            totals={2: "SUM", 3: "SUM", 4: "SUM"},
+        ),
+        Sheet(
+            title=f"{CONTRACT_ENDING_DAYS} kun ichida tugaydigan shartnomalar",
+            sheet_name="Shartnomalar",
+            columns=[
+                Column("Shartnoma raqami"),
+                Column("Tashkilot"),
+                Column("Boshlanish"),
+                Column("Tugash"),
+                Column("Qolgan kun"),
+                Column("Holat"),
+                Column("Talabalar"),
+            ],
+            rows=[
+                [
+                    c["number"],
+                    c["organization_name"],
+                    date.fromisoformat(c["start_date"]).strftime("%d.%m.%Y"),
+                    date.fromisoformat(c["end_date"]).strftime("%d.%m.%Y"),
+                    c["days_left"],
+                    CONTRACT_STATUS_LABELS.get(c["status"], c["status"]),
+                    c["students"],
+                ]
+                for c in data["contracts_ending"]
+            ],
+            filters_summary=summary,
+        ),
+    ]
+
+
+async def objects_excel_data(
+    db: AsyncSession, rf: ResolvedFilters
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Excel uchun: holat + barcha faol tashkilotlar."""
+    return await _objects_data(db, rf)

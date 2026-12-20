@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from app.api.deps import CurrentUser, RequireMonitoring, RequireSupervisors
 from app.api.v1.reports import XLSX_MIME, check_rate_limit, report_query
 from app.db.session import SessionDep
-from app.models.enums import Semester, UserRole
+from app.models.enums import OrganizationKind, Semester, UserRole
 from app.models.user import User
 from app.schemas.monitoring import SupervisorReminderRequest
 from app.services import excel_reports
@@ -227,3 +227,51 @@ async def monitoring_supervisors_remind(
     return await mon.remind_supervisors(
         db, rf, supervisor_ids=body.supervisor_ids, actor=user, request=request
     )
+
+
+@router.get("/monitoring/objects", summary="Monitoring: obyektlar holati")
+async def monitoring_objects(
+    db: SessionDep, user: RequireMonitoring, f: MonitoringQuery
+) -> dict[str, Any]:
+    rf = await _monitoring_filters(db, user, f)
+    return await mon.objects_overview(db, rf)
+
+
+@router.get(
+    "/monitoring/objects/items",
+    summary="Monitoring: obyektlar ro'yxati (karta, guruh, sifat bandi yoki hudud bosilganda)",
+)
+async def monitoring_object_items(
+    db: SessionDep,
+    user: RequireMonitoring,
+    f: MonitoringQuery,
+    key: mon.ObjectItemKey = "all",
+    kind: OrganizationKind | None = None,
+    region: Annotated[str | None, Query(max_length=64)] = None,
+    district: Annotated[str | None, Query(max_length=64)] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 25,
+) -> dict[str, Any]:
+    rf = await _monitoring_filters(db, user, f)
+    return await mon.object_items(
+        db,
+        rf,
+        key=key,
+        kind=kind.value if kind else None,
+        region=region,
+        district=district,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/monitoring/objects/excel", summary="Monitoring: obyektlar holati (Excel)")
+async def monitoring_objects_excel(
+    db: SessionDep, user: RequireMonitoring, f: MonitoringQuery
+) -> Response:
+    check_rate_limit(user.id)
+    rf = await _monitoring_filters(db, user, f)
+    data, rows = await mon.objects_excel_data(db, rf)
+    sheets = mon.objects_sheets(data, rows, rf.summary)
+    content = await asyncio.to_thread(excel_reports.build_workbook_multi, sheets)
+    return _xlsx(content, "Obyektlar_holati")

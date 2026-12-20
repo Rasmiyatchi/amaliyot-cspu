@@ -14,6 +14,7 @@ from app.schemas.organization import (
     OrganizationUpdate,
 )
 from app.services import organization as svc
+from app.services.organization_quality import OrganizationIssue
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
 
@@ -28,10 +29,11 @@ async def list_organizations(
     kind: OrganizationKind | None = None,
     region: str | None = None,
     is_active: bool | None = None,
+    issue: OrganizationIssue | None = None,
 ) -> Paginated[OrganizationRead]:
     offset = (page - 1) * page_size
     items, total = await svc.list_organizations(
-        db, offset, page_size, search, kind, region, is_active
+        db, offset, page_size, search, kind, region, is_active, issue
     )
     return Paginated(
         items=[OrganizationRead.model_validate(i) for i in items],

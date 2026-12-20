@@ -1971,7 +1971,20 @@
       "company": "Korxona",
       "other": "Boshqa"
     },
-    "viewDetails": "Batafsil ko'rish"
+    "viewDetails": "Batafsil ko'rish",
+    "issueFilter": "Filtr: {{issue}}",
+    "issues": {
+      "no_geo": "talabasi bor, xaritada joylashuvi yo'q",
+      "large_radius": "radiusi 300 m dan katta",
+      "incomplete_requisites": "rekvizitlari to'liq emas",
+      "duplicates": "ehtimoliy dublikatlar"
+    },
+    "issueHints": {
+      "no_geo": "Hozir talabasi biriktirilgan (qoralama yoki faol) tashkilotlar. Tahrirlab, xaritada joylashuvini belgilang.",
+      "large_radius": "Davomat geo-zonasi juda keng — radiusni kichraytiring.",
+      "incomplete_requisites": "STIR, bank nomi, hisob raqami, MFO yoki rahbar F.I.Sh. kiritilmagan.",
+      "duplicates": "Bir tumanda bir xil nomli tashkilotlar — keraksizini o'chiring yoki nomini aniqlashtiring."
+    }
   },
   "overdueTasksCard": {
     "daysOverdue": "{{count}} kun",
@@ -3308,7 +3321,7 @@
       "description": "Amaliyot rahbarlariga biriktirilgan talabalar soni va sig'im darajasi",
       "list": "Rahbarlar ro'yxati",
       "total": "Faol amaliyot rahbarlari: {{count}}",
-      "overloaded": "Yuklamasi 80% dan oshgan rahbarlar:",
+      "overloaded": "Yuklamasi 80% dan oshgan rahbarlar",
       "usage": "Talabalar: {{used}} / {{capacity}}",
       "allNormal": "Barcha rahbarlarning yuklamasi me'yorda."
     },
@@ -3317,7 +3330,7 @@
       "description": "Maktab, MTT va korxonalarning qabul qilish quvvati va bandligi",
       "catalog": "Obyektlar katalogi",
       "total": "Hamkor tashkilotlar: {{count}}",
-      "filling": "Sig'imi to'lib borayotgan obyektlar:",
+      "filling": "Sig'imi to'lib borayotgan obyektlar",
       "usage": "O'rinlar: {{used}} / {{capacity}}",
       "allNormal": "Obyektlarda sig'im oshib ketishi kuzatilmadi."
     },
@@ -4315,6 +4328,104 @@
         "preview": "«Sizda N ta tekshirilmagan ish bor, eng eskisi K kun kutmoqda.»",
         "andMore": "va yana {{count}} ta",
         "confirm": "Yuborish"
+      }
+    },
+    "objects": {
+      "title": "Obyektlar holati",
+      "description": "Hamkor tashkilotlar: bandlik, ma'lumot sifati, davomat va shartnoma muddatlari",
+      "cards": {
+        "organizations": "Hamkor tashkilotlar",
+        "with_students": "Talaba bor",
+        "empty": "Bo'sh",
+        "full": "Sig'imi to'lgan",
+        "areas": "Ochiq hududlar",
+        "studentsHint": "jami {{count}} talaba",
+        "areasHint": "{{count}} tasida talaba bor"
+      },
+      "occupancy": {
+        "title": "Bandlik",
+        "description": "Qamrovdagi talabalar soni sig'imga nisbatan. Bossangiz — tashkilotlar ro'yxati",
+        "empty": "Bo'sh",
+        "p1_49": "1–49%",
+        "p50_79": "50–79%",
+        "p80_99": "80–99%",
+        "full": "To'lgan (100% va undan ko'p)",
+        "unset": "Sig'im kiritilmagan"
+      },
+      "quality": {
+        "title": "Ma'lumot sifati",
+        "description": "Davomat va shartnoma uchun kerakli ma'lumotlar. «Tuzatish» — katalogda shu tashkilotlar ochiladi",
+        "no_geo": "Talabasi bor, xaritada joylashuvi yo'q",
+        "no_geoHint": "Davomatda geo-zona tekshirilmaydi — avval shularni tuzating",
+        "large_radius": "Radiusi {{m}} m dan katta",
+        "large_radiusHint": "Juda keng geo-zona: «Keldim» tugmasini uzoqdan ham bosish mumkin",
+        "incomplete_requisites": "Rekvizitlari to'liq emas",
+        "incomplete_requisitesHint": "Shartnoma uchun: STIR, bank nomi, hisob raqami, MFO, rahbar F.I.Sh.",
+        "duplicates": "Ehtimoliy dublikatlar",
+        "duplicatesHint": "Bir tumanda bir xil nomli tashkilotlar — {{groups}} guruh",
+        "missingCount": "{{field}}: {{count}}",
+        "fix": "Tuzatish",
+        "scope": "Sifat bandlari barcha faol tashkilotlar bo'yicha; «Joylashuvi yo'q» — faqat qamrovda talabasi borlar."
+      },
+      "requisites": {
+        "inn": "STIR",
+        "bank_name": "Bank nomi",
+        "bank_account": "Hisob raqami",
+        "bank_mfo": "MFO",
+        "director_full_name": "Rahbar F.I.Sh."
+      },
+      "lowAttendance": {
+        "title": "Davomati eng past obyektlar",
+        "description": "Kamida {{n}} talabasining davomati hisoblangan tashkilotlar — eng pasti birinchi (10 ta)",
+        "empty": "Reyting uchun yetarli ma'lumot yo'q",
+        "all": "Barchasi ({{count}})",
+        "students": "Talabalar",
+        "counted": "{{counted}} / {{total}}"
+      },
+      "regions": {
+        "title": "Hududlar kesimi",
+        "description": "Viloyat → tuman. Viloyat nomini bossangiz — tumanlar ochiladi; sonlar ro'yxatni ochadi",
+        "region": "Hudud",
+        "organizations": "Tashkilotlar",
+        "students": "Talabalar",
+        "withStudents": "talabasi borlar",
+        "empty": "Bo'sh",
+        "notSpecified": "Ko'rsatilmagan",
+        "districtsCount": "({{count}} tuman)"
+      },
+      "kinds": {
+        "title": "Turlar kesimi",
+        "description": "Tashkilot turi bo'yicha; sonlar ro'yxatni ochadi",
+        "kind": "Turi",
+        "organizations": "Tashkilotlar",
+        "students": "Talabalar",
+        "empty": "Bo'sh",
+        "full": "To'lgan"
+      },
+      "contracts": {
+        "title": "{{days}} kun ichida tugaydigan shartnomalar",
+        "description": "Imzo kutilayotgan yoki faol shartnomalar, tugash sanasi bo'yicha",
+        "empty": "Yaqin {{days}} kunda tugaydigan shartnoma yo'q",
+        "students": "{{count}} talaba",
+        "daysLeft": "{{count}} kun qoldi",
+        "today": "Bugun tugaydi",
+        "status": {
+          "generated": "Imzo kutilmoqda",
+          "active": "Faol"
+        }
+      },
+      "items": {
+        "organization": "Tashkilot",
+        "students": "Talaba / sig'im",
+        "attendance": "Davomat",
+        "issues": "Muammolar",
+        "openCatalog": "Katalogda ochish",
+        "issue": {
+          "no_geo": "Joylashuvi yo'q",
+          "large_radius": "Radius {{m}} m",
+          "incomplete_requisites": "Kiritilmagan: {{list}}",
+          "duplicates": "Ehtimoliy dublikat"
+        }
       }
     }
   }

@@ -138,3 +138,44 @@ export function reviewDurationParts(hours: number): { n: number; unit: "hours" |
   if (hours < 24) return { n: Math.round(hours * 10) / 10, unit: "hours" };
   return { n: Math.round((hours / 24) * 10) / 10, unit: "days" };
 }
+
+/** Tashkilot ma'lumot sifati muammolari (server `organization_quality` bilan bir xil). */
+export const ORGANIZATION_ISSUES = [
+  "no_geo",
+  "large_radius",
+  "incomplete_requisites",
+  "duplicates",
+] as const;
+export type OrganizationIssue = (typeof ORGANIZATION_ISSUES)[number];
+
+export function isOrganizationIssue(v: string | null | undefined): v is OrganizationIssue {
+  return !!v && (ORGANIZATION_ISSUES as readonly string[]).includes(v);
+}
+
+/**
+ * Obyektlar katalogi havolasi: «Tuzatish» (`issue`), tashkilot nomi (`search`), hudud,
+ * tur yoki «Hududlar» tabi. Katalog bu parametrlarni boshlang'ich filtr sifatida o'qiydi.
+ */
+export function objectsCatalogHref(
+  opts: {
+    tab?: "organizations" | "areas";
+    issue?: OrganizationIssue;
+    search?: string;
+    region?: string;
+    kind?: string;
+  } = {},
+): string {
+  const p = new URLSearchParams();
+  if (opts.tab === "areas") p.set("tab", "areas");
+  if (opts.issue) p.set("issue", opts.issue);
+  if (opts.search) p.set("search", opts.search);
+  if (opts.region) p.set("region", opts.region);
+  if (opts.kind) p.set("kind", opts.kind);
+  const qs = p.toString();
+  return `/admin/objects${qs ? `?${qs}` : ""}`;
+}
+
+/** Shartnomalar sahifasi — rasmiy shartnomalar tabi, raqam bo'yicha qidiruv bilan. */
+export function contractsHref(number: string): string {
+  return `/admin/contracts?${new URLSearchParams({ tab: "official", search: number })}`;
+}

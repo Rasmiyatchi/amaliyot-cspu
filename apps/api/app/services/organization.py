@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.enums import AssignmentStatus, OrganizationKind
 from app.models.organization import Organization
 from app.models.practice_assignment import PracticeAssignment
+from app.services.organization_quality import OrganizationIssue, issue_organization_ids
 from app.services.search_utils import like_pattern, normalized_col
 
 ACTIVE_STATUSES = (AssignmentStatus.DRAFT, AssignmentStatus.ACTIVE)
@@ -36,8 +37,11 @@ async def list_organizations(
     kind: OrganizationKind | None = None,
     region: str | None = None,
     is_active: bool | None = None,
+    issue: OrganizationIssue | None = None,
 ) -> tuple[list[Organization], int]:
     assigned_subq = _assigned_count_subquery()
+    # Ma'lumot sifati filtri (monitoring → «Tuzatish»): qoida organization_quality'da
+    issue_ids = await issue_organization_ids(db, issue) if issue else None
     base = select(
         Organization,
         func.coalesce(assigned_subq, 0).label("assigned_students_count"),
@@ -75,6 +79,8 @@ async def list_organizations(
             )
         if is_active is not None:
             stmt = stmt.where(Organization.is_active.is_(is_active))
+        if issue_ids is not None:
+            stmt = stmt.where(Organization.id.in_(issue_ids))
         return stmt
 
     base = apply(base)  # type: ignore[no-untyped-call]

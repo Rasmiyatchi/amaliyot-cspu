@@ -34,6 +34,7 @@ import { ActivePracticesPanel } from "@/components/admin/monitoring/active-pract
 import { AttendanceDashboardPanel } from "@/components/admin/monitoring/attendance-dashboard";
 import { DuplicateStudentsCard } from "@/components/admin/monitoring/duplicate-students-card";
 import { ExcelReportCards } from "@/components/admin/monitoring/excel-report-cards";
+import { ObjectsStatusPanel } from "@/components/admin/monitoring/objects-status-panel";
 import { SupervisorsActivityPanel } from "@/components/admin/monitoring/supervisors-activity-panel";
 import { TasksExecutionPanel } from "@/components/admin/monitoring/tasks-execution-panel";
 import { useMonitoringFilters } from "@/components/admin/monitoring/use-monitoring-filters";
@@ -650,32 +651,26 @@ export function MonitoringPage() {
 
         {/* 6. OBYEKTLAR */}
         <TabsContent value="objects" className="m-0 space-y-4">
+          {/* Faqat tab ochilganda so'rov yuboriladi (TZ 2026-12-20 §2) */}
+          {activeTab === "objects" && (
+            <ObjectsStatusPanel
+              state={monitoringFilters}
+              enabled={isSectionQueryEnabled(activeTab, "objects")}
+            />
+          )}
+          {/* Avvalgi ko'rinish: sig'imi to'lib borayotgan obyektlar (barcha faol biriktirishlar bo'yicha) */}
           <Card>
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <CardTitle className="text-base font-bold">{t("adminMonitoring.objects.title")}</CardTitle>
-                  <CardDescription className="text-xs">
-                    {t("adminMonitoring.objects.description")}
-                  </CardDescription>
-                </div>
-                {can("partners") && (
-                  <Button asChild variant="outline" size="sm" className="text-xs">
-                    <Link to="/admin/objects">{t("adminMonitoring.objects.catalog")}</Link>
-                  </Button>
-                )}
-              </div>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-bold">
+                {t("adminMonitoring.objects.filling")}
+              </CardTitle>
+              <CardDescription className="text-xs">
+                {t("adminMonitoring.objects.total", { count: stats?.organizations ?? 0 })}
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="text-xs text-muted-foreground">
-                {t("adminMonitoring.objects.total", { count: stats?.organizations ?? 0 })}
-              </div>
-
               {organizationAlerts.length > 0 ? (
                 <div className="space-y-2">
-                  <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
-                    {t("adminMonitoring.objects.filling")}
-                  </span>
                   {organizationAlerts.map((org) => (
                     <div
                       key={org.id}
