@@ -16,8 +16,14 @@ import {
   useAllFaculties,
   useAllGroups,
 } from "@/lib/api/academic";
+import {
+  SECOND_OTM,
+  statusFilterPatch,
+  statusFilterValue,
+  type StatusFilterValue,
+} from "@/components/admin/students/status-filter";
 import type { StudentFilters } from "@/lib/api/students";
-import type { StudentStatus, UUID } from "@/lib/api/types";
+import type { UUID } from "@/lib/api/types";
 
 type Props = {
   filters: StudentFilters;
@@ -29,12 +35,14 @@ const ALL_VALUE = "__all__";
 type AssignmentFilter = typeof ALL_VALUE | "assigned" | "unassigned";
 type ContractFilter = typeof ALL_VALUE | "with" | "without";
 
-const STATUS_OPTIONS: { value: StudentStatus; labelKey: string }[] = [
+const STATUS_OPTIONS: { value: StatusFilterValue; labelKey: string }[] = [
   { value: "studying", labelKey: "studentsStudentsFilters.statusStudying" },
   { value: "graduated", labelKey: "studentsStudentsFilters.statusGraduated" },
   { value: "academic_leave", labelKey: "studentsStudentsFilters.statusAcademicLeave" },
   { value: "expelled", labelKey: "studentsStudentsFilters.statusExpelled" },
+  { value: SECOND_OTM, labelKey: "practiceExempt.filterOption" },
 ];
+
 
 export function StudentsFilters({ filters, onChange }: Props) {
   const { t } = useTranslation();
@@ -90,6 +98,7 @@ export function StudentsFilters({ filters, onChange }: Props) {
     filters.course !== undefined ||
     !!filters.academic_year_id ||
     !!filters.status ||
+    filters.practice_exempt !== undefined ||
     filters.has_assignment !== undefined ||
     filters.has_contract !== undefined;
 
@@ -211,12 +220,7 @@ export function StudentsFilters({ filters, onChange }: Props) {
         </SelectContent>
       </Select>
 
-      <Select
-        value={filters.status ?? ALL_VALUE}
-        onValueChange={(v) =>
-          set({ status: v === ALL_VALUE ? undefined : (v as StudentStatus) })
-        }
-      >
+      <Select value={statusFilterValue(filters)} onValueChange={(v) => set(statusFilterPatch(v))}>
         <SelectTrigger className="w-full sm:w-[160px]" aria-label={t("common.status")}>
           <SelectValue placeholder={t("common.status")} />
         </SelectTrigger>

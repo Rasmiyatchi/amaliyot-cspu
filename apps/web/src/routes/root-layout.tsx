@@ -8,6 +8,8 @@ import { MaintenanceGuard } from "@/components/maintenance-guard";
 import { NotificationsBell } from "@/components/notifications-bell";
 import { NavigationProgress } from "@/components/route-loading";
 import { RouteTransition } from "@/components/route-transition";
+import { SeasonalAvatarHat, SeasonalHeaderIcicles } from "@/components/seasonal/student-slots";
+import { useSeasonalDecor } from "@/components/seasonal/useSeasonalDecor";
 import { StudentMobileNav } from "@/components/student/student-mobile-nav";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -15,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { useBootstrap } from "@/hooks/use-bootstrap";
 import { logout } from "@/lib/auth-api";
 import { landingPathFor, profilePathFor } from "@/lib/routing";
+import { hasNewYearExtras } from "@/lib/seasonal-decor";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
 
@@ -40,6 +43,10 @@ export function RootLayout() {
   const showStudentNav =
     user?.role === "student" &&
     (location.pathname === "/student" || location.pathname.startsWith("/student/"));
+  // Mavsumiy bezak (C1 sumalaklar, C2 qalpoq) — faqat talaba bo'limida, faqat ko'rinish
+  const seasonal = useSeasonalDecor();
+  const studentDecor = showStudentNav ? seasonal : null;
+  const avatarHat = hasNewYearExtras(studentDecor);
 
   return (
     <MaintenanceGuard>
@@ -81,16 +88,26 @@ export function RootLayout() {
                           {t(`userRoles.${user.role}`)}
                         </div>
                       </div>
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-sm font-semibold text-primary">
+                      {/* Qalpoq chiqqanda kesish rasmning o'zida (rounded-full) — o'lcham o'zgarmaydi */}
+                      <div
+                        className={cn(
+                          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary",
+                          avatarHat ? "relative" : "overflow-hidden",
+                        )}
+                      >
                         {user.avatar_url ? (
                           <img
                             src={user.avatar_url}
                             alt=""
-                            className="h-full w-full object-cover"
+                            className={cn(
+                              "h-full w-full object-cover",
+                              avatarHat && "rounded-full",
+                            )}
                           />
                         ) : (
                           (user.first_name[0] ?? "?").toUpperCase()
                         )}
+                        <SeasonalAvatarHat decor={studentDecor} />
                       </div>
                     </Link>
                     {/* Telefonda chiqish, til va mavzu "Profilim" sahifasida — sarlavha siqilmasin */}
@@ -112,6 +129,7 @@ export function RootLayout() {
                 </div>
               </div>
             </div>
+            <SeasonalHeaderIcicles decor={studentDecor} />
           </header>
         )}
 

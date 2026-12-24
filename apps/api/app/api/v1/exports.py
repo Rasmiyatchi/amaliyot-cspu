@@ -21,6 +21,7 @@ from app.models.enums import (
 )
 from app.models.user import User
 from app.services import area as area_svc
+from app.services import audit_log as audit_svc
 from app.services import exports as svc
 from app.services import organization as org_svc
 from app.services.import_templates import (
@@ -69,6 +70,7 @@ async def export_credentials(
     status: StudentStatus | None = None,
     search: str | None = None,
     has_contract: bool | None = Query(None),
+    practice_exempt: bool | None = Query(None, description="2-OTM talabalar"),
 ) -> Response:
     from app.services import audit_log as audit
 
@@ -83,6 +85,7 @@ async def export_credentials(
         status=status,
         search=search,
         has_contract=has_contract,
+        practice_exempt=practice_exempt,
     )
     # Ommaviy login/parol eksporti — maxfiy amal, albatta loglanadi
     await audit.log(
@@ -112,6 +115,7 @@ async def export_credentials(
 
 @router.get("/students.csv", summary="Talabalar CSV (filtrlar bilan)")
 async def export_students(
+    request: Request,
     db: SessionDep,
     user: RequireStructure,
     faculty_id: UUID | None = None,
@@ -122,6 +126,7 @@ async def export_students(
     status: StudentStatus | None = None,
     search: str | None = None,
     has_contract: bool | None = Query(None),
+    practice_exempt: bool | None = Query(None, description="2-OTM talabalar"),
 ) -> Response:
     content = await svc.export_students(
         db,
@@ -133,12 +138,24 @@ async def export_students(
         status=status,
         search=search,
         has_contract=has_contract,
+        practice_exempt=practice_exempt,
+    )
+    await audit_svc.log_export(
+        db, actor=user, request=request, entity_type="student",
+        summary="Talabalar ro'yxati yuklab olindi (CSV)",
+        filters={
+            "faculty_id": faculty_id, "direction_id": direction_id, "group_id": group_id,
+            "course": course, "academic_year_id": academic_year_id, "status": status,
+            "search": search, "has_contract": has_contract,
+            "practice_exempt": practice_exempt,
+        },
     )
     return _csv_response(content, "talabalar")
 
 
 @router.get("/attendance.csv", summary="Davomat CSV")
 async def export_attendance(
+    request: Request,
     db: SessionDep,
     user: RequirePractice,
     academic_year_id: UUID | None = None,
@@ -165,11 +182,23 @@ async def export_attendance(
         date_to=date_to,
         search=search,
     )
+    await audit_svc.log_export(
+        db, actor=user, request=request, entity_type="attendance_day",
+        summary="Davomat ro'yxati yuklab olindi (CSV)",
+        filters={
+            "academic_year_id": academic_year_id, "assignment_id": assignment_id,
+            "student_id": student_id, "status": status, "group_id": group_id,
+            "direction_id": direction_id, "faculty_id": faculty_id, "date_from": date_from,
+            "date_to": date_to, "search": search,
+        },
+        subjects=[student_id] if student_id else (),
+    )
     return _csv_response(content, "davomat")
 
 
 @router.get("/assignments.csv", summary="Biriktirishlar CSV (filtrlar bilan)")
 async def export_assignments(
+    request: Request,
     db: SessionDep,
     user: RequirePractice,
     academic_year_id: UUID | None = None,
@@ -203,11 +232,24 @@ async def export_assignments(
         supervisor_id=supervisor_id,
         search=search,
     )
+    await audit_svc.log_export(
+        db, actor=user, request=request, entity_type="practice_assignment",
+        summary="Biriktirishlar ro'yxati yuklab olindi (CSV)",
+        filters={
+            "academic_year_id": academic_year_id, "faculty_id": faculty_id,
+            "direction_id": direction_id, "group_id": group_id, "course": course,
+            "status": status, "semester": semester, "practice_type_id": practice_type_id,
+            "student_id": student_id, "organization_id": organization_id, "area_id": area_id,
+            "supervisor_id": supervisor_id, "search": search,
+        },
+        subjects=[student_id] if student_id else (),
+    )
     return _csv_response(content, "biriktirishlar")
 
 
 @router.get("/final-reports.csv", summary="Yakuniy hisobotlar CSV (filtrlar bilan)")
 async def export_final_reports(
+    request: Request,
     db: SessionDep,
     user: RequirePractice,
     academic_year_id: UUID | None = None,
@@ -229,6 +271,15 @@ async def export_final_reports(
         course=course,
         search=search,
         semester=semester,
+    )
+    await audit_svc.log_export(
+        db, actor=user, request=request, entity_type="final_report",
+        summary="Yakuniy hisobotlar ro'yxati yuklab olindi (CSV)",
+        filters={
+            "academic_year_id": academic_year_id, "status": status, "group_id": group_id,
+            "direction_id": direction_id, "faculty_id": faculty_id, "course": course,
+            "search": search, "semester": semester,
+        },
     )
     return _csv_response(content, "yakuniy_hisobotlar")
 

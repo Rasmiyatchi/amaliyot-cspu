@@ -1,6 +1,6 @@
 """PracticeAssignment service — validation, capacity check, CRUD."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.core.clock import today_uzb
 from app.models.academic import AcademicYear, Direction, Faculty, Group
 from app.models.area import Area
 from app.models.enums import AssignmentStatus, ObjectKind, Semester
@@ -25,6 +26,7 @@ from app.schemas.practice_assignment import (
     BulkAssignmentResult,
 )
 from app.services.attendance import _search_clause as _student_search_clause
+from app.services.student_eligibility import ineligible_reason
 
 ACTIVE_STATUSES = (AssignmentStatus.DRAFT, AssignmentStatus.ACTIVE)
 
@@ -73,6 +75,7 @@ def _base_read_select() -> Any:
             PracticeAssignment.cancelled_at,
             PracticeAssignment.notes,
             PracticeAssignment.source_assignment_id,
+            PracticeAssignment.task_deadline_extension,
             PracticeAssignment.created_at,
             PracticeAssignment.updated_at,
         )
@@ -141,6 +144,10 @@ async def _validate_and_resolve(
     student = await db.get(Student, student_id)
     if not student:
         raise ValidationError(f"Talaba topilmadi: {student_id}")
+    # Faqat YANGI biriktirish (yakka, ommaviy, qayta biriktirish): o'qimayotgan yoki 2-OTM talaba
+    # qo'shilmaydi. Mavjud biriktirishni tahrirlash/bekor qilish (exclude_assignment_id) ochiq.
+    if exclude_assignment_id is None and (reason := ineligible_reason(student)):
+        raise ValidationError(reason)
 
     pt = await db.get(PracticeType, practice_type_id)
     if not pt:
@@ -496,6 +503,46 @@ async def list_assignments(
     items = [dict(r) for r in rows]
     items = await _hydrate_reads(db, items)
     return items, total
+
+
+async def set_grading_deadline_override(
+    db: AsyncSession, id_: UUID, deadline: date | None
+) -> tuple[date | None, date | None]:
+    """Super Admin: rahbar baholash muddatini shu biriktirish uchun belgilaydi (None — sozlamadagi
+    muddatga qaytadi). Qaytaradi: (oldingi, yangi). Commit — chaqiruvchida."""
+    assignment = await db.get(PracticeAssignment, id_)
+    if not assignment:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Biriktirish topilmadi: {id_}")
+    if assignment.status == AssignmentStatus.CANCELLED:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Bekor qilingan amaliyotga muddat belgilab bo'lmaydi"
+        )
+    before = assignment.grading_deadline_override
+    assignment.grading_deadline_override = deadline
+    await db.flush()
+    return before, deadline
+
+
+async def set_task_deadline_extension(
+    db: AsyncSession, id_: UUID, until: date | None
+) -> tuple[date | None, date | None]:
+    """Super Admin: muddati o'tgan topshiriqlarni talaba `until` gacha (shu kun ham) yuklay
+    oladi; None — uzaytirish bekor. Qaytaradi: (oldingi, yangi). Commit — chaqiruvchida."""
+    assignment = await db.get(PracticeAssignment, id_)
+    if not assignment:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Biriktirish topilmadi: {id_}")
+    if assignment.status == AssignmentStatus.CANCELLED:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Bekor qilingan amaliyotga muddat belgilab bo'lmaydi"
+        )
+    if until is not None and until < today_uzb():
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Uzaytirish sanasi bugundan oldin bo'lishi mumkin emas"
+        )
+    before = assignment.task_deadline_extension
+    assignment.task_deadline_extension = until
+    await db.flush()
+    return before, until
 
 
 async def get_assignment(db: AsyncSession, id_: UUID) -> dict[str, Any]:

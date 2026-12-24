@@ -8,7 +8,7 @@ Biznes mantiq:
 - JournalEntry va LessonAnalysis — talaba yaratadi (DRAFT), submit qiladi, supervisor tasdiqlaydi.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -35,6 +35,7 @@ from app.models.student import Student
 from app.models.supervisor import Supervisor
 from app.models.task import JournalEntry, LessonAnalysis, Task, TaskTemplate
 from app.models.user import User
+from app.services import grading_lock
 from app.services import notification as notification_svc
 from app.services.uploads import clean_client_attachments
 
@@ -456,10 +457,61 @@ def _due_source_expr() -> Any:
     )
 
 
+# Topshiriq deadline qulfi (2026-12-23): amaldagi deadline o'tgach talaba topshiriqni yubora,
+# fayl qo'sha yoki o'chira olmaydi — holatidan qat'i nazar (rad etilgan va yuborilgan ham).
+# Deadline kuni ham kiradi (Toshkent bo'yicha). Faqat Super Admin biriktirish bo'yicha sana
+# qo'yib qayta ochadi (`PracticeAssignment.task_deadline_extension`).
+TASK_DEADLINE_DETAIL = (
+    "Topshiriq muddati {due} da tugagan — yuklash yopiq. "
+    "Muddatni uzaytirish uchun Super Admin'ga murojaat qiling"
+)
+
+
+def submission_open_until(due: date | None, extension: date | None) -> date | None:
+    """Talaba shu kungacha (shu kun ham) yuklay oladi; deadline yo'q bo'lsa — cheklov yo'q."""
+    if due is None:
+        return None
+    return max(due, extension) if extension is not None else due
+
+
+def submission_locked(due: date | None, extension: date | None, today: date) -> bool:
+    until = submission_open_until(due, extension)
+    return until is not None and today > until
+
+
+async def assert_task_submission_open(db: AsyncSession, task_id: UUID) -> None:
+    """Talaba yozuvi (yuborish, fayl qo'shish/o'chirish) oldidan: deadline o'tgan va Super Admin
+    uzaytirmagan bo'lsa — 403."""
+    row = (
+        await db.execute(
+            select(_effective_due_expr(), PracticeAssignment.task_deadline_extension)
+            .select_from(Task)
+            .join(TaskTemplate, TaskTemplate.id == Task.template_id)
+            .join(PracticeAssignment, PracticeAssignment.id == Task.assignment_id)
+            .join(AcademicYear, AcademicYear.id == PracticeAssignment.academic_year_id)
+            .where(Task.id == task_id)
+        )
+    ).first()
+    if row is None:
+        return
+    due, extension = row[0], row[1]
+    if submission_locked(due, extension, today_uzb()):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, TASK_DEADLINE_DETAIL.format(due=f"{due:%d.%m.%Y}")
+        )
+
+
 def _task_row_to_dict(row: dict[str, Any]) -> dict[str, Any]:
     d = dict(row)
     if d.get("attachments") is None:
         d["attachments"] = []
+    due_date = d.get("due_date")
+    extension = d.pop("task_deadline_extension", None)
+    d["submission_open_until"] = submission_open_until(due_date, extension)
+    d["submission_locked"] = submission_locked(due_date, extension, today_uzb())
+    d["deadline_extended"] = (
+        due_date is not None and extension is not None and extension > due_date
+    )
     # Overdue: deadline o'tib ketgan, lekin hali topshirilmagan (yoki rad etilgan)
     due = d.get("due_date")
     st = d.get("status")
@@ -499,6 +551,7 @@ def _base_task_select() -> Any:
             Task.rejection_reason,
             Task.created_at,
             Task.updated_at,
+            PracticeAssignment.task_deadline_extension,
         )
         .join(TaskTemplate, TaskTemplate.id == Task.template_id)
         .join(PracticeAssignment, PracticeAssignment.id == Task.assignment_id)
@@ -612,6 +665,7 @@ async def student_submit_task(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Topshiriq tasdiqlangan — o'zgartirish mumkin emas"
         )
+    await assert_task_submission_open(db, task.id)
 
     data = payload.model_dump()
     task.submission_md = data["submission_md"]
@@ -646,7 +700,9 @@ async def supervisor_approve_task(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topshiriq topilmadi")
 
     if user.role == UserRole.SUPERVISOR:
-        await _check_supervisor_owns(db, task.assignment_id, user.id)
+        owned = await _check_supervisor_owns(db, task.assignment_id, user.id)
+        # Kirishi cheklangan talaba yoki baholash muddati o'tgan — rahbarga yopiq
+        await grading_lock.assert_supervisor_can_grade(db, user, owned)
     _assert_can_regrade(task.status == TaskStatus.APPROVED, user)
 
     data = payload.model_dump()
@@ -697,7 +753,9 @@ async def supervisor_reject_task(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topshiriq topilmadi")
 
     if user.role == UserRole.SUPERVISOR:
-        await _check_supervisor_owns(db, task.assignment_id, user.id)
+        owned = await _check_supervisor_owns(db, task.assignment_id, user.id)
+        # Kirishi cheklangan talaba yoki baholash muddati o'tgan — rahbarga yopiq
+        await grading_lock.assert_supervisor_can_grade(db, user, owned)
     _assert_can_regrade(task.status == TaskStatus.APPROVED, user)
 
     data = payload.model_dump()
@@ -866,7 +924,9 @@ async def supervisor_approve_journal(
     if not entry:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Kundalik topilmadi")
     if user.role == UserRole.SUPERVISOR:
-        await _check_supervisor_owns(db, entry.assignment_id, user.id)
+        owned = await _check_supervisor_owns(db, entry.assignment_id, user.id)
+        # Kirishi cheklangan talaba yoki baholash muddati o'tgan — rahbarga yopiq
+        await grading_lock.assert_supervisor_can_grade(db, user, owned)
     _assert_can_regrade(entry.status == JournalStatus.APPROVED, user)
     entry.status = JournalStatus.APPROVED
     entry.approved_by_id = user.id
@@ -905,7 +965,9 @@ async def supervisor_reject_journal(
     if not entry:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Kundalik topilmadi")
     if user.role == UserRole.SUPERVISOR:
-        await _check_supervisor_owns(db, entry.assignment_id, user.id)
+        owned = await _check_supervisor_owns(db, entry.assignment_id, user.id)
+        # Kirishi cheklangan talaba yoki baholash muddati o'tgan — rahbarga yopiq
+        await grading_lock.assert_supervisor_can_grade(db, user, owned)
     _assert_can_regrade(entry.status == JournalStatus.APPROVED, user)
     data = payload.model_dump()
     entry.status = JournalStatus.REJECTED
@@ -1073,7 +1135,9 @@ async def supervisor_approve_lesson_analysis(
     if not analysis:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Dars tahlili topilmadi")
     if user.role == UserRole.SUPERVISOR:
-        await _check_supervisor_owns(db, analysis.assignment_id, user.id)
+        owned = await _check_supervisor_owns(db, analysis.assignment_id, user.id)
+        # Kirishi cheklangan talaba yoki baholash muddati o'tgan — rahbarga yopiq
+        await grading_lock.assert_supervisor_can_grade(db, user, owned)
     _assert_can_regrade(analysis.status == JournalStatus.APPROVED, user)
     analysis.status = JournalStatus.APPROVED
     analysis.approved_by_id = user.id
@@ -1107,7 +1171,9 @@ async def supervisor_reject_lesson_analysis(
     if not analysis:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Dars tahlili topilmadi")
     if user.role == UserRole.SUPERVISOR:
-        await _check_supervisor_owns(db, analysis.assignment_id, user.id)
+        owned = await _check_supervisor_owns(db, analysis.assignment_id, user.id)
+        # Kirishi cheklangan talaba yoki baholash muddati o'tgan — rahbarga yopiq
+        await grading_lock.assert_supervisor_can_grade(db, user, owned)
     _assert_can_regrade(analysis.status == JournalStatus.APPROVED, user)
     data = payload.model_dump()
     analysis.status = JournalStatus.REJECTED

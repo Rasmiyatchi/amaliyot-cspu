@@ -1,5 +1,14 @@
 import { HTTPError } from "ky";
-import { Download, KeyRound, Loader2, Plus, Trash2, Upload, Users } from "lucide-react";
+import {
+  Download,
+  GraduationCap,
+  KeyRound,
+  Loader2,
+  Plus,
+  Trash2,
+  Upload,
+  Users,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
@@ -10,6 +19,9 @@ import {
   type BulkDeleteFailure,
 } from "@/components/admin/students/bulk-delete-failures";
 import { HemisImportDialog } from "@/components/admin/students/hemis-import-dialog";
+import { PracticeExemptDialog } from "@/components/admin/students/practice-exempt-dialog";
+import { StaleAssignmentsDialog } from "@/components/admin/students/stale-assignments-dialog";
+import { statusFilterFromParams } from "@/components/admin/students/status-filter";
 import { StudentDetailDialog } from "@/components/admin/students/student-detail-dialog";
 import { StudentFormDialog } from "@/components/admin/students/student-form-dialog";
 import { StudentsFilters } from "@/components/admin/students/students-filters";
@@ -29,13 +41,18 @@ export function StudentsPage() {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const hasAssignmentParam = searchParams.get("has_assignment");
+  // Dashboard havolalari: ?has_assignment=false&status=studying&practice_exempt=false
+  const statusParamKey = `${searchParams.get("status")}|${searchParams.get("practice_exempt")}`;
   const [filters, setFilters] = useState<StudentFilters>(() => {
     const hasAssignment = hasAssignmentFromParam(hasAssignmentParam);
     // ?search= — xabarlar sahifasidan ("Boshqa qurilmadan kirishga urinish") talaba kartasiga
     const search = searchParams.get("search")?.trim() || undefined;
+    const { status, practice_exempt } = statusFilterFromParams(searchParams);
     return {
       ...(hasAssignment === undefined ? {} : { has_assignment: hasAssignment }),
       ...(search ? { search } : {}),
+      ...(status ? { status } : {}),
+      ...(practice_exempt === undefined ? {} : { practice_exempt }),
     };
   });
   const [page, setPage] = useState(1);
@@ -85,13 +102,20 @@ export function StudentsPage() {
 
   // Sahifa ochiq turganda URL parametri o'zgarsa (masalan, dashboard havolasi yoki
   // sidebar orqali parametrsiz qaytish) — filtr moslanadi va 1-sahifaga qaytiladi.
-  const [lastParam, setLastParam] = useState(hasAssignmentParam);
-  if (hasAssignmentParam !== lastParam) {
-    setLastParam(hasAssignmentParam);
-    setFilters((prev) => ({ ...prev, has_assignment: hasAssignmentFromParam(hasAssignmentParam) }));
+  const [lastParam, setLastParam] = useState(`${hasAssignmentParam}|${statusParamKey}`);
+  if (`${hasAssignmentParam}|${statusParamKey}` !== lastParam) {
+    setLastParam(`${hasAssignmentParam}|${statusParamKey}`);
+    setFilters((prev) => ({
+      ...prev,
+      has_assignment: hasAssignmentFromParam(hasAssignmentParam),
+      ...statusFilterFromParams(searchParams),
+    }));
     setPage(1);
     setSelectedIds(new Set());
   }
+  // 2-OTM: ommaviy belgilash (guruh / tanlanganlar) va keyin tugamagan biriktirishlarni ko'rish
+  const [exemptFor, setExemptFor] = useState<UUID[] | "group" | null>(null);
+  const [staleFor, setStaleFor] = useState<UUID[] | null>(null);
 
   const toggleSelect = (id: string) =>
     setSelectedIds((prev) => {
@@ -154,6 +178,8 @@ export function StudentsPage() {
     status: filters.status,
     search: filters.search,
     has_contract: filters.has_contract === undefined ? undefined : String(filters.has_contract),
+    practice_exempt:
+      filters.practice_exempt === undefined ? undefined : String(filters.practice_exempt),
   };
 
   const handleExport = async () => {
@@ -215,6 +241,14 @@ export function StudentsPage() {
             )}
             {t("adminStudents.credentials")}
           </Button>
+          <Button
+            variant="outline"
+            onClick={() => setExemptFor("group")}
+            title={t("practiceExempt.buttonTitle")}
+          >
+            <GraduationCap className="h-4 w-4" />
+            {t("practiceExempt.button")}
+          </Button>
           <Button variant="outline" onClick={() => setImportOpen(true)}>
             <Upload className="h-4 w-4" />
             {t("adminStudents.excelImport")}
@@ -241,9 +275,17 @@ export function StudentsPage() {
               components={[<span key="0" className="font-medium" />]}
             />
           </span>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
               {t("common.cancel")}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setExemptFor([...selectedIds] as UUID[])}
+            >
+              <GraduationCap className="h-4 w-4" />
+              {t("practiceExempt.selectedButton", { n: selectedIds.size })}
             </Button>
             <Button
               variant="destructive"
@@ -286,6 +328,20 @@ export function StudentsPage() {
       />
       <HemisImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
       <StudentFormDialog open={createOpen} onClose={() => setCreateOpen(false)} />
+      <PracticeExemptDialog
+        open={exemptFor !== null}
+        studentIds={Array.isArray(exemptFor) ? exemptFor : undefined}
+        onClose={() => setExemptFor(null)}
+        onStale={(ids) => {
+          setSelectedIds(new Set());
+          setStaleFor(ids);
+        }}
+      />
+      <StaleAssignmentsDialog
+        open={staleFor !== null}
+        studentIds={staleFor ?? undefined}
+        onClose={() => setStaleFor(null)}
+      />
       <ConfirmDialog
         open={confirmBulk}
         title={t("adminStudents.bulkDeleteTitle")}

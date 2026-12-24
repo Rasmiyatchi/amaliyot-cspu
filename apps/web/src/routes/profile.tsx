@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { ProfilePanel } from "@/components/profile/profile-panel";
 import { SessionsCard } from "@/components/profile/sessions-card";
+import { SeasonalOptOutCard } from "@/components/seasonal/seasonal-opt-out-card";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -94,6 +95,9 @@ export function ProfilePage() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Mavsumiy bezak — faqat shu qurilmada o'chirish (admin ruxsat bergan bo'lsa) */}
+        <SeasonalOptOutCard />
 
         {(user.role === "admin" || user.role === "super_admin") && <SessionsCard />}
 

@@ -313,7 +313,7 @@ def test_fakultet_statistikasi_jami() -> None:
     f1, f2 = uuid4(), uuid4()
     sup = uuid4()
     obj = ("org", uuid4())
-    db = _Db([_Rows([(f1, "Fizika", 10, 7), (f2, "Kimyo", 4, 4)])])
+    db = _Db([_Rows([(f1, "Fizika", 10, 7, 1), (f2, "Kimyo", 4, 4, 0)])])
     rows = [
         _row(faculty_id=f1, supervisor_id=sup, object_key=obj, percent=80),
         _row(faculty_id=f2, supervisor_id=sup, object_key=obj, percent=60),
@@ -322,11 +322,12 @@ def test_fakultet_statistikasi_jami() -> None:
     rf = TestAssignmentSelect()._rf()
     stats, overall = asyncio.run(svc.faculty_stats(db, rf, rows))  # type: ignore[arg-type]
     fiz, kim = stats
-    assert (fiz.total, fiz.assigned, fiz.unassigned) == (10, 7, 3)
+    # 2-OTM (saytda amaliyot o'tmaydi) biriktirilmaganlarga kirmaydi
+    assert (fiz.total, fiz.assigned, fiz.exempt, fiz.unassigned) == (10, 7, 1, 2)
     assert (kim.total, kim.assigned, kim.unassigned) == (4, 4, 0)
     assert len(fiz.supervisors) == 1 and svc._mean(fiz.percents) == 80.0
     # JAMI: talabalar yig'indi, rahbar/obyekt takrorsiz, davomat — oddiy o'rtacha
-    assert (overall.total, overall.assigned) == (14, 11)
+    assert (overall.total, overall.assigned, overall.exempt) == (14, 11, 1)
     assert len(overall.supervisors) == 1 and len(overall.objects) == 1
     assert svc._mean(overall.percents) == 70.0
 

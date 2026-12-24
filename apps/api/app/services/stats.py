@@ -31,6 +31,11 @@ from app.models.user import User
 from app.services.attendance import today_uzb  # Toshkent sanasi (UTC emas)
 from app.services.attendance_stats import compute_percent, expected_days
 from app.services.pending_reviews import pending_counts
+from app.services.student_eligibility import (
+    eligible_expr,
+    ineligible_expr,
+    open_assignment_exists,
+)
 
 
 async def _capacity_alerts(db: AsyncSession) -> list[dict[str, Any]]:
@@ -141,16 +146,40 @@ async def admin_overview(db: AsyncSession) -> dict[str, Any]:
     students_total = sum(students_by_status.values())
 
     # Biriktirilgan va biriktirilmagan talabalar soni
+    counted = [AssignmentStatus.DRAFT, AssignmentStatus.ACTIVE, AssignmentStatus.COMPLETED]
     assigned_students_count = (
         await db.execute(
             select(func.count(func.distinct(PracticeAssignment.student_id))).where(
-                PracticeAssignment.status.in_(
-                    [AssignmentStatus.DRAFT, AssignmentStatus.ACTIVE, AssignmentStatus.COMPLETED]
-                )
+                PracticeAssignment.status.in_(counted)
             )
         )
     ).scalar_one() or 0
-    unassigned_students_count = max(0, students_total - assigned_students_count)
+    # Biriktirilmagan — faqat amaliyotga tegishli talabalar (o'qiyapti va 2-OTM emas). Ilgari
+    # «jami − biriktirilgan» edi: bitirgan, haydalgan, ta'tildagilar ham sanalib ketardi.
+    has_assignment = (
+        select(PracticeAssignment.id)
+        .where(
+            PracticeAssignment.student_id == Student.id,
+            PracticeAssignment.status.in_(counted),
+        )
+        .exists()
+    )
+    eligible_row = (
+        await db.execute(
+            select(
+                func.count(Student.id).filter(eligible_expr()),
+                func.count(Student.id).filter(eligible_expr(), ~has_assignment),
+                func.count(Student.id).filter(
+                    Student.status == StudentStatus.STUDYING, Student.practice_exempt.is_(True)
+                ),
+                # O'qimayotgan yoki 2-OTM, lekin tugamagan biriktirishi bor — admin ko'radi
+                func.count(Student.id).filter(ineligible_expr(), open_assignment_exists()),
+            )
+        )
+    ).one()
+    eligible_count, unassigned_students_count, exempt_count, stale_count = (
+        int(v or 0) for v in eligible_row
+    )
 
     # Assignments
     asn_rows = (
@@ -320,6 +349,10 @@ async def admin_overview(db: AsyncSession) -> dict[str, Any]:
             "by_status": students_by_status,
             "assigned": assigned_students_count,
             "unassigned": unassigned_students_count,
+            # amaliyotga tegishli (o'qiyapti, 2-OTM emas) / 2-OTM / ko'rib chiqiladigan
+            "eligible": eligible_count,
+            "exempt": exempt_count,
+            "stale_assignments": stale_count,
         },
         "assignments": {
             "total": sum(assignments_by_status.values()),

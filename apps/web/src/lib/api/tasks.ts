@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
+import { assignmentKeys } from "@/lib/api/assignments";
 import type {
   AssignmentProgress,
+  ISODate,
   JournalCreateRequest,
   JournalEntry,
   JournalRejectRequest,
@@ -10,6 +12,7 @@ import type {
   LessonAnalysis,
   LessonAnalysisCreateRequest,
   LessonAnalysisUpdateRequest,
+  PracticeAssignment,
   Semester,
   Task,
   TaskGradeRequest,
@@ -61,6 +64,25 @@ function invalidateTaskData(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: taskKeys.all });
   void qc.invalidateQueries({ queryKey: STATS_KEY });
   void qc.invalidateQueries({ queryKey: GRADING_KEY });
+}
+
+/**
+ * Super Admin (2026-12-23): muddati o'tgan topshiriqlarni shu talabaga `until` gacha (shu kun
+ * ham) yuklashga ochish; null — uzaytirishni bekor qilish.
+ */
+export function useSetTaskDeadlineExtension(assignmentId: UUID) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (until: ISODate | null) =>
+      api
+        .put(`v1/practice-assignments/${assignmentId}/task-deadline`, { json: { until } })
+        .json<PracticeAssignment>(),
+    onSuccess: (updated) => {
+      qc.setQueryData(assignmentKeys.detail(updated.id), updated);
+      void qc.invalidateQueries({ queryKey: assignmentKeys.all });
+      void qc.invalidateQueries({ queryKey: taskKeys.assignmentTasks(assignmentId) });
+    },
+  });
 }
 
 export function useOverdueTasks(enabled = true) {

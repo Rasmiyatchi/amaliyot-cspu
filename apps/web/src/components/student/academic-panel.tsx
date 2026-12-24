@@ -1,4 +1,4 @@
-import { BookOpen, NotebookPen, Plus, Sparkles } from "lucide-react";
+import { BookOpen, Lock, NotebookPen, Plus, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -221,11 +221,30 @@ export function StudentAcademicPanel({ assignmentId }: Props) {
                                           : "",
                                       )}
                                     >
+                                      {task.submission_locked && task.status !== "approved" && (
+                                        <Lock className="mr-1 h-3 w-3" />
+                                      )}
                                       {t("studentAcademicPanel.deadline", {
                                         date: formatTashkentDate(task.due_date, locale),
                                       })}
                                     </Badge>
                                   )}
+                                  {task.deadline_extended &&
+                                    !task.submission_locked &&
+                                    task.status !== "approved" &&
+                                    task.submission_open_until && (
+                                      <Badge
+                                        variant="outline"
+                                        className="border-amber-500/40 text-[10px] text-amber-700 sm:text-xs dark:text-amber-400"
+                                      >
+                                        {t("studentAcademicPanel.extendedUntil", {
+                                          date: formatTashkentDate(
+                                            task.submission_open_until,
+                                            locale,
+                                          ),
+                                        })}
+                                      </Badge>
+                                    )}
                                 </div>
                                 {task.notes && (
                                   <div className="mt-1 text-xs text-muted-foreground break-words">

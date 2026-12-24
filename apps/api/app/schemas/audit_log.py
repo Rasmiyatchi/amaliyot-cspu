@@ -17,6 +17,7 @@ class AuditLogRead(BaseModel):
     entity_id: UUID | None = None
     summary: str
     metadata_json: dict[str, Any] | None = None
+    subject_student_ids: list[UUID] | None = None
     ip: str | None = None
     user_agent: str | None = None
     created_at: datetime

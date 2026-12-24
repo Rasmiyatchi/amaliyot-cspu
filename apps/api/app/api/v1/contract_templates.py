@@ -3,16 +3,18 @@
 import contextlib
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, UploadFile, status
+from fastapi import APIRouter, File, Form, Request, UploadFile, status
 from fastapi.responses import FileResponse
 
 from app.api.deps import CurrentUser, RequireAdmin, RequireSuperAdmin
 from app.db.session import SessionDep
+from app.models.contract_template import ContractTemplateDoc
 from app.schemas.contract_template import (
     ContractTemplateDocRead,
     ContractTemplateDocUpdate,
     TemplateFormResponse,
 )
+from app.services import audit_log as audit
 from app.services import contract_template as svc
 
 router = APIRouter(prefix="/contract-templates", tags=["contract-templates"])
@@ -114,6 +116,7 @@ async def get_template_form_fields(
 
 @router.post("", response_model=ContractTemplateDocRead, status_code=status.HTTP_201_CREATED)
 async def create_template(
+    request: Request,
     db: SessionDep,
     user: RequireSuperAdmin,
     file: UploadFile = File(...),  # noqa: B008
@@ -129,13 +132,19 @@ async def create_template(
         practice_type_id=practice_type_id,
         user=user,
     )
-    return ContractTemplateDocRead.model_validate(tpl)
+    read = ContractTemplateDocRead.model_validate(tpl)
+    await audit.record_change(
+        db, actor=user, request=request, model=ContractTemplateDoc,
+        entity_type="contract_template", entity_id=read.id, before=None,
+    )
+    return read
 
 
 @router.post(
     "/create-html", response_model=ContractTemplateDocRead, status_code=status.HTTP_201_CREATED
 )
 async def create_html_template(
+    request: Request,
     db: SessionDep,
     user: RequireSuperAdmin,
     name: str = Form(...),  # noqa: B008
@@ -161,7 +170,12 @@ async def create_html_template(
         user=user,
         variables=variables,
     )
-    return ContractTemplateDocRead.model_validate(tpl)
+    read = ContractTemplateDocRead.model_validate(tpl)
+    await audit.record_change(
+        db, actor=user, request=request, model=ContractTemplateDoc,
+        entity_type="contract_template", entity_id=read.id, before=None,
+    )
+    return read
 
 
 @router.get("/{id_}", response_model=ContractTemplateDocRead)
@@ -179,8 +193,13 @@ async def download_template(id_: UUID, db: SessionDep, _: RequireSuperAdmin) -> 
 
 @router.patch("/{id_}", response_model=ContractTemplateDocRead)
 async def update_template(
-    id_: UUID, data: ContractTemplateDocUpdate, db: SessionDep, _: RequireSuperAdmin
+    id_: UUID,
+    data: ContractTemplateDocUpdate,
+    request: Request,
+    db: SessionDep,
+    user: RequireSuperAdmin,
 ) -> ContractTemplateDocRead:
+    before = await audit.snapshot_of(db, ContractTemplateDoc, id_)
     update_data = data.model_dump(exclude_unset=True)
     # variables ni list[dict] formatga o'tkazish
     if "variables" in update_data and update_data["variables"] is not None:
@@ -188,9 +207,21 @@ async def update_template(
             v.model_dump() if hasattr(v, "model_dump") else v for v in update_data["variables"]
         ]
     tpl = await svc.update_template(db, id_, update_data)
-    return ContractTemplateDocRead.model_validate(tpl)
+    read = ContractTemplateDocRead.model_validate(tpl)
+    await audit.record_change(
+        db, actor=user, request=request, model=ContractTemplateDoc,
+        entity_type="contract_template", entity_id=id_, before=before,
+    )
+    return read
 
 
 @router.delete("/{id_}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_template(id_: UUID, db: SessionDep, _: RequireSuperAdmin) -> None:
+async def delete_template(
+    id_: UUID, request: Request, db: SessionDep, user: RequireSuperAdmin
+) -> None:
+    before = await audit.snapshot_of(db, ContractTemplateDoc, id_)
     await svc.delete_template(db, id_)
+    await audit.record_change(
+        db, actor=user, request=request, model=ContractTemplateDoc,
+        entity_type="contract_template", entity_id=id_, before=before, deleted=True,
+    )

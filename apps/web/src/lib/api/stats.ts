@@ -49,7 +49,14 @@ export type AdminStats = {
     total: number;
     by_status: Record<StudentStatus, number>;
     assigned?: number;
+    /** Faqat amaliyotga tegishli (o'qiyapti, 2-OTM emas) talabalardan biriktirilmaganlar */
     unassigned?: number;
+    /** Amaliyotga tegishli talabalar: o'qiyapti va 2-OTM emas */
+    eligible?: number;
+    /** 2-OTM (o'qiyapti, saytda amaliyot o'tmaydi) */
+    exempt?: number;
+    /** O'qimayotgan yoki 2-OTM, lekin tugamagan biriktirishi bor — admin ko'rib chiqadi */
+    stale_assignments?: number;
   };
   assignments: { total: number; by_status: Record<AssignmentStatus, number> };
   practice_types?: PracticeTypeStat[];

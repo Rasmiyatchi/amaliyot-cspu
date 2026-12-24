@@ -548,14 +548,29 @@
       "loginFailed": "Kirish xatosi",
       "deviceRebindAuto": "Qurilma avto qayta bog'landi",
       "gradeSheetGenerated": "Qaydnoma (QR) yaratdi",
-      "return": "Qayta ishlashga qaytardi"
+      "return": "Qayta ishlashga qaytardi",
+      "passwordChange": "Parolni o'zgartirdi",
+      "passwordResetRequest": "Parol tiklashni so'radi",
+      "uploadScan": "Skan yukladi",
+      "confirmScan": "Skanni tasdiqladi",
+      "resubmit": "Qayta yubordi",
+      "archive": "Arxivladi",
+      "unarchive": "Arxivdan chiqardi",
+      "reopen": "Qayta ochdi",
+      "merge": "Birlashtirdi",
+      "geoDismiss": "Shubhani olib tashladi",
+      "geoRestore": "Shubhani tikladi",
+      "supervisorReminder": "Rahbarlarga eslatma yubordi",
+      "hide": "Yozuvni yashirdi",
+      "unhide": "Yozuvni qayta ko'rsatdi",
+      "purge": "Eski kirishlar tozalandi"
     },
     "actionColumn": "Amal",
     "actionFilter": "Amal turi",
     "allActions": "Barcha amallar",
-    "allEntities": "Barcha entity",
+    "allEntities": "Barcha obyektlar",
     "detailColumn": "Tafsilot",
-    "emptyDescription": "Adminlar amal qilganida shu yerda paydo bo'ladi",
+    "emptyDescription": "Muhim amallar bajarilganda shu yerda paydo bo'ladi",
     "emptyTitle": "Hozircha yozuv yo'q",
     "entity": {
       "admin": "Admin",
@@ -572,11 +587,22 @@
       "broadcast": "Ommaviy xabar",
       "session": "Kirish (sessiya)",
       "auditLog": "Audit jurnali",
-      "gradeSheet": "Baholash qaydnomasi"
+      "gradeSheet": "Baholash qaydnomasi",
+      "account": "Hisob (profil, parol)",
+      "practiceApplication": "Shartnoma arizasi",
+      "attendanceWarnings": "Davomat ogohlantirishlari",
+      "task": "Topshiriq",
+      "journalEntry": "Kundalik",
+      "lessonAnalysis": "Dars tahlili",
+      "department": "Kafedra",
+      "academicYear": "O'quv yili",
+      "practiceType": "Amaliyot turi",
+      "contractTemplate": "Shartnoma shabloni",
+      "monitoring": "Monitoring"
     },
-    "entityColumn": "Entity",
-    "entityFilter": "Entity turi",
-    "subtitle": "Adminlar va super adminlarning muhim amallari tarixi",
+    "entityColumn": "Obyekt",
+    "entityFilter": "Obyekt turi",
+    "subtitle": "Adminlar, rahbarlar va talabalarning muhim amallari tarixi",
     "timeColumn": "Vaqt",
     "title": "Audit log",
     "whoColumn": "Kim",
@@ -594,7 +620,7 @@
     "moreChanges": "yana {{n}} ta o'zgarish",
     "exportExcel": "Excel'ga eksport",
     "exported": "Excel fayl yuklab olindi",
-    "immutableNote": "Jurnal faqat o'qish uchun: yozuvlarni tahrirlash yoki o'chirish mumkin emas (ma'lumotlar bazasi darajasida himoyalangan).",
+    "immutableNote": "Jurnal faqat o'qish uchun: yozuvlarni tahrirlash yoki qo'lda o'chirish mumkin emas (ma'lumotlar bazasi darajasida himoyalangan).",
     "searchPlaceholder": "Tafsilot yoki ism bo'yicha",
     "from": "Dan",
     "to": "Gacha",
@@ -604,7 +630,21 @@
     "unhide": "Qayta ko'rsatish",
     "hidden": "Yozuv yashirildi (DBda saqlanadi)",
     "unhidden": "Yozuv qayta ko'rsatildi",
-    "hiddenBadge": "Yashirilgan"
+    "hiddenBadge": "Yashirilgan",
+    "roleSystem": "Tizim",
+    "hideFailedLogins": "Muvaffaqiyatsiz kirishlarni yashirish",
+    "retentionNote": "Kirish yozuvlari (muvaffaqiyatli va muvaffaqiyatsiz) 12 oy saqlanadi, so'ng avtomatik tozalanadi. Qolgan barcha amallar muddatsiz saqlanadi.",
+    "subjects": "Talabalar",
+    "subjectsN": "{{n}} ta talabaga tegishli",
+    "history": {
+      "title": "Tarix",
+      "hint": "Kim, qachon va nimani o'zgartirgani (baholar, davomat, biriktirish, hujjatlar…)",
+      "showLogins": "Kirishlarni ham ko'rsatish",
+      "emptyTitle": "Tarix bo'sh",
+      "emptyDescription": "Bu talabaga tegishli yozuvlar hali yo'q",
+      "expand": "Ko'rsatish",
+      "collapse": "Yig'ish"
+    }
   },
   "adminCommandPalette": {
     "footerNavigate": "o'tish",
@@ -835,7 +875,8 @@
     "noPracticeTypesDesc": "Tizimga hali amaliyot turlari kiritilmagan",
     "activityPct": "Faollik ulushi",
     "pdfBannerTitle": "Statistika hisobotini yuklab olish (PDF)",
-    "pdfBannerDesc": "Joriy ko'rsatkichlar va amaliyot turlari bo'yicha to'liq statistik hisobot PDF formatida"
+    "pdfBannerDesc": "Joriy ko'rsatkichlar va amaliyot turlari bo'yicha to'liq statistik hisobot PDF formatida",
+    "studyingWithExempt": "O'qiyapti: {{count}} · 2-\u2060OTM: {{exempt}}"
   },
   "adminInquiries": {
     "closedToast": "Yopildi",
@@ -2209,7 +2250,8 @@
     "tasksTab": "Topshiriqlar",
     "totalPoints": "Jami ball",
     "tasksTabShort": "Topshiriq",
-    "analysesTabShort": "Tahlil"
+    "analysesTabShort": "Tahlil",
+    "extendedUntil": "Uzaytirildi: {{date}} gacha"
   },
   "studentAnalysisFormDialog": {
     "choosePdf": "PDF tanlash",
@@ -2413,7 +2455,10 @@
     "submissionPlaceholder": "Bajarilgan ishni batafsil yozing...",
     "submitButton": "Yuborish",
     "submitted": "Yuborildi",
-    "tooShort": "Javob matni juda qisqa"
+    "tooShort": "Javob matni juda qisqa",
+    "deadlineLockedTitle": "Topshiriq muddati tugagan — yuklash yopiq",
+    "deadlineLockedHint": "Muddat {{date}} da tugagan. Qo'shimcha muddatni faqat Super Admin ochib bera oladi.",
+    "deadlineExtended": "Sizga qo'shimcha muddat berildi: {{date}} gacha yuklashingiz mumkin."
   },
   "studentsHemisImportDialog": {
     "amaliyotId": "Amaliyot ID",
@@ -3247,7 +3292,7 @@
     "unassigned": {
       "title": "Amaliyotga biriktirilmagan talabalar bor",
       "count": "{{count}} nafar",
-      "body": "Tizimdagi jami <0>{{total}}</0> nafar talabadan <1>{{count}} nafari</1> hali birorta amaliyot joyiga biriktirilmagan.",
+      "body": "Amaliyotga tegishli <0>{{total}}</0> nafar talabadan (o'qiyapti, 2-OTM emas) <1>{{count}} nafari</1> hali birorta amaliyot joyiga biriktirilmagan.",
       "assign": "Talabalarni biriktirish",
       "viewList": "Ro'yxatni ko'rish"
     },
@@ -3735,7 +3780,84 @@
       "device": "Qurilma",
       "practiceType": "Amaliyot turi",
       "academicYear": "O'quv yili",
-      "student": "Talaba"
+      "student": "Talaba",
+      "name": "Nomi",
+      "code": "Kod",
+      "title": "Sarlavha",
+      "description": "Tavsif",
+      "isActive": "Faol",
+      "dueDate": "Muddat",
+      "points": "Ball",
+      "pointsEarned": "Qo'yilgan ball",
+      "course": "Kurs",
+      "quantity": "Soni",
+      "category": "Toifa",
+      "type": "Turi",
+      "displayOrder": "Tartib raqami",
+      "faculty": "Fakultet",
+      "direction": "Yo'nalish",
+      "department": "Kafedra",
+      "group": "Guruh",
+      "template": "Shablon",
+      "email": "Email",
+      "phone": "Telefon",
+      "firstName": "Ism",
+      "lastName": "Familiya",
+      "middleName": "Otasining ismi",
+      "username": "Login",
+      "region": "Viloyat",
+      "district": "Tuman",
+      "address": "Manzil",
+      "legalName": "Yuridik nomi",
+      "inn": "STIR",
+      "directorFullName": "Rahbar F.I.Sh.",
+      "directorPosition": "Rahbar lavozimi",
+      "website": "Veb-sayt",
+      "geoLat": "Kenglik",
+      "geoLng": "Uzunlik",
+      "geoRadius": "Geo-radius (m)",
+      "wifiSsids": "Wi-Fi tarmoqlari",
+      "capacity": "Sig'im",
+      "workDays": "Ish kunlari",
+      "workHours": "Ish vaqti",
+      "requiresContract": "Shartnoma talab qilinadi",
+      "minWeeks": "Kamida (hafta)",
+      "maxWeeks": "Ko'pi bilan (hafta)",
+      "objectKind": "Obyekt turi",
+      "allowedCourses": "Ruxsat etilgan kurslar",
+      "allowedEducationForms": "Ta'lim shakllari",
+      "gradingRules": "Baholash qoidalari",
+      "htmlContent": "Shablon matni",
+      "rejectionReason": "Rad etish sababi",
+      "reason": "Sabab",
+      "taskDeadlineExtension": "Topshiriqlar ochilgan sana",
+      "gradingDeadlineOverride": "Baholash muddati (uzaytirilgan)",
+      "seasonalDecorEnabled": "Mavsumiy bezak",
+      "seasonalDecorTheme": "Bezak effekti",
+      "seasonalDecorStart": "Bezak boshlanishi",
+      "seasonalDecorEnd": "Bezak tugashi",
+      "seasonalDecorScope": "Bezak qamrovi",
+      "seasonalDecorMotion": "Bezak animatsiyasi",
+      "seasonalDecorRoles": "Bezak panellari",
+      "seasonalDecorStudentExtended": "Talaba panelida kengaytirilgan bezak",
+      "seasonalDecorUserOptOut": "Bezakni foydalanuvchi o'chira oladi"
+    },
+    "status": {
+      "notStarted": "Boshlanmagan",
+      "submitted": "Topshirilgan",
+      "approved": "Tasdiqlangan",
+      "rejected": "Rad etilgan",
+      "underReview": "Ko'rib chiqilmoqda",
+      "revisionRequired": "Tuzatish kerak",
+      "resubmitted": "Qayta yuborilgan",
+      "expired": "Muddati o'tgan",
+      "archived": "Arxivlangan",
+      "generated": "PDF yaratilgan",
+      "revoked": "Bekor qilingan",
+      "inactive": "Nofaol",
+      "pending": "Kutilmoqda",
+      "green": "Yashil",
+      "red": "Qizil"
     }
   },
   "bulkEdit": {
@@ -4129,7 +4251,9 @@
     "toastDone": "{{n}} ta talabaning kirishi cheklandi",
     "toastPartial": "{{n}} ta cheklandi, {{skipped}} tasi o'tkazib yuborildi (allaqachon cheklangan yoki davomati endi chegaradan past emas)",
     "banner": "Past davomat: {{count}} ta talaba ({{n}}% dan past) — qaror kutilmoqda",
-    "bannerOpen": "Ko'rib chiqish"
+    "bannerOpen": "Ko'rib chiqish",
+    "downloadExcel": "Excel yuklab olish",
+    "downloadError": "Excel faylni yuklab bo'lmadi"
   },
   "deviceRebind": {
     "title": "Qurilmani avtomatik qayta bog'lash",
@@ -4442,5 +4566,167 @@
     "retrying": "Aloqa uzildi — qayta urinilmoqda ({{attempt}}/{{max}})…",
     "cancel": "Bekor qilish",
     "limitHint": "Eng katta hajm: {{max}}"
+  },
+  "gradingLock": {
+    "restricted": "Talabaning tizimga kirishi cheklangan — baholash yopiq. Ishlarni ko'rish mumkin.",
+    "deadlinePassed": "Baholash muddati {{date}} da tugagan — baholash yopiq. Muddatni uzaytirish uchun Super Admin'ga murojaat qiling.",
+    "deadlineSoon": "Baholash muddati {{date}} gacha ({{days}} kun qoldi). Muddat o'tgach baholash yopiladi, baholanmagan ishlar 0 ball bo'ladi.",
+    "deadlineToday": "Bugun baholashning oxirgi kuni ({{date}}). Ertadan baholash yopiladi, baholanmagan ishlar 0 ball bo'ladi.",
+    "deadlineInfo": "Baholash muddati: {{date}} gacha",
+    "badgeRestricted": "Kirish cheklangan",
+    "badgeClosed": "Baholash yopiq",
+    "badgeSoon": "Muddat: {{date}}",
+    "dashboardSoon": "{{count}} nafar talabaning baholash muddati yaqin (eng yaqini — {{date}}). Muddat o'tgach baholash yopiladi, baholanmagan ishlar 0 ball bo'ladi.",
+    "adminInfoRestricted": "Talabaning kirishi cheklangan — amaliyot rahbari uchun baholash yopiq. Siz baholay olasiz.",
+    "adminInfoPassed": "Amaliyot rahbari uchun baholash muddati {{date}} da tugagan: baholanmagan mezonlar 0 ball hisoblanadi. Siz baholay olasiz.",
+    "autoZero": "Muddatda baholanmagan — 0 ball",
+    "extendTitle": "Rahbar baholash muddati",
+    "extendDefault": "Sozlamadagi muddat: {{date}}",
+    "extendOverride": "Super Admin belgilagan muddat: {{date}}",
+    "extendLabel": "Yangi muddat (shu talaba uchun)",
+    "extendSave": "Uzaytirish",
+    "extendReset": "Sozlamadagiga qaytarish",
+    "extendSaved": "Baholash muddati yangilandi",
+    "disabled": "Rahbar baholash muddati sozlamalarda o'chirilgan — muddat cheklovi yo'q."
+  },
+  "supervisorGradingDeadline": {
+    "title": "Amaliyot rahbari baholash muddati",
+    "enableLabel": "Baholash muddatini yoqish",
+    "enableHint": "Muddat o'tgach amaliyot rahbari talabani baholay olmaydi va qaydnoma yakuniy bo'ladi: baholanmagan ishlar 0 ball. Admin va Super Admin uchun cheklov yo'q.",
+    "fallLabel": "Kuzgi semestr — oxirgi sana",
+    "springLabel": "Bahorgi semestr — oxirgi sana",
+    "dateHint": "Bo'sh qoldirilsa, shu semestrga «amaliyot tugaganidan keyin N kun» qoidasi ishlaydi.",
+    "daysLabel": "Amaliyot tugaganidan keyin",
+    "daysUnit": "kun",
+    "daysInvalid": "0 dan {{max}} gacha butun son kiriting",
+    "enabledOn": "Yoqilgan sana: {{date}}. Bu sanadan oldin tugagan amaliyotlarga N kun shu sanadan boshlab hisoblanadi.",
+    "saved": "Baholash muddati sozlamasi saqlandi",
+    "clearDate": "Sanani tozalash"
+  },
+  "taskDeadlineLock": {
+    "title": "Topshiriqlarni yuklash",
+    "lockedN": "Muddati o'tgani uchun yopiq: {{n}} ta",
+    "noneLocked": "Yopiq topshiriq yo'q",
+    "openUntil": "Ochilgan: {{date}} gacha",
+    "hint": "Deadline o'tgach talaba topshiriq yubora, fayl qo'sha yoki o'chira olmaydi (rad etilgan va yuborilganlar ham). Qayta ochishni faqat Super Admin bera oladi.",
+    "expired": "Avval {{date}} gacha ochilgan edi — muddati tugagan.",
+    "untilLabel": "Qaysi sanagacha ochish",
+    "open": "Ochib berish",
+    "clear": "Ochishni bekor qilish",
+    "saved": "Topshiriqlar {{date}} gacha ochildi",
+    "cleared": "Ochish bekor qilindi",
+    "rejectWarning": "Bu topshiriqning muddati o'tgan: rad etsangiz, talaba uni qayta yuklay olmaydi (faqat Super Admin ochib bersa)."
+  },
+  "seasonal": {
+    "countdown": {
+      "greeting": "Yangi yil muborak!",
+      "greetingShort": "Muborak!",
+      "days": "Yangi yilga {{count}} kun qoldi",
+      "daysShort": "{{count}} kun qoldi"
+    },
+    "checkinBravo": "Barakalla! Bugun ham keldingiz",
+    "themes": {
+      "night": {
+        "name": "Qorli kecha",
+        "hint": "Shimol yog'dusi, yulduzlar, oy va qor"
+      },
+      "newyear": {
+        "name": "Yangi yil",
+        "hint": "Gulchambar, Qorbobo, archa, chana va sanoq"
+      },
+      "rain": {
+        "name": "Yomg'irli",
+        "hint": "Qora bulutlar, qiya yomg'ir va xira chaqmoq"
+      },
+      "cloudy": {
+        "name": "Bulutli",
+        "hint": "Quyosh nurlari va suzuvchi oq bulutlar"
+      },
+      "frost": {
+        "name": "Muzli tong",
+        "hint": "Pushti-moviy shafaq, muz naqshlari, yengil qor"
+      }
+    },
+    "admin": {
+      "title": "Mavsumiy bezak",
+      "status": {
+        "active": "Hozir faol",
+        "scheduled": "{{date}} dan boshlanadi",
+        "expired": "Muddati tugagan",
+        "off": "O'chiq"
+      },
+      "enable": "Bezakni yoqish",
+      "enableHint": "Bosh sahifa bannerida (va tanlansa, sahifa ustida) mavsumiy effekt ko'rinadi",
+      "effect": "Effekt",
+      "start": "Avtomatik yoqiladi",
+      "end": "Avtomatik o'chadi",
+      "clearDate": "Sanani tozalash",
+      "datesHint": "Ikkalasi ixtiyoriy. Bo'sh qoldirilsa — qo'lda o'chirilguncha",
+      "rangeInvalid": "Tugash sanasi boshlanish sanasidan oldin bo'lishi mumkin emas",
+      "scope": "Qamrov",
+      "scopes": {
+        "banner": "Faqat banner",
+        "page": "Banner + sahifa"
+      },
+      "motion": "Animatsiya",
+      "motions": {
+        "off": "O'chiq",
+        "light": "Yengil",
+        "full": "To'liq"
+      },
+      "roles": "Qaysi panellarda",
+      "roleNames": {
+        "student": "Talaba paneli",
+        "supervisor": "Amaliyot rahbari paneli",
+        "admin": "Admin paneli"
+      },
+      "studentExtended": "Talaba panelida kengaytirilgan bezak (kartalar ustida qor, yurib yuruvchi Qorbobo, progressdagi chana)",
+      "studentExtendedNeedsPage": "Faqat «Banner + sahifa» qamrovida ishlaydi",
+      "userOptOut": "Foydalanuvchi «Profilim»da o'zi o'chira olsin",
+      "preview": "Oldindan ko'rish",
+      "safeNote": "Bezak faqat banner ichida va sahifa ustidagi shaffof qatlamda chiziladi: tugmalar, kartalar va menyular o'z joyida qoladi, bosish to'silmaydi. «Harakatni kamaytirish» yoqilgan qurilmalarda animatsiya o'chadi.",
+      "saved": "Mavsumiy bezak sozlamasi saqlandi"
+    },
+    "profile": {
+      "title": "Mavsumiy bezak",
+      "hint": "Faqat shu qurilmada"
+    }
+  },
+  "practiceExempt": {
+    "badge": "2-OTM",
+    "badgeTitle": "Yo'nalish amaliyoti saytda o'tkazilmaydi — biriktirilmaydi, jami talabalarda sanaladi",
+    "filterOption": "2-OTM",
+    "checkbox": "2-OTM — amaliyot saytda o'tkazilmaydi",
+    "checkboxHint": "Belgilangan talaba amaliyotga biriktirilmaydi, lekin jami talabalarda qoladi va shartnomani online oladi.",
+    "button": "2-OTM",
+    "buttonTitle": "2-OTM belgisini guruh bo'yicha qo'yish yoki olib tashlash",
+    "selectedButton": "2-OTM ({{n}})",
+    "dialogTitle": "2-OTM belgisi",
+    "dialogDescription": "2-OTM yo'nalishlar amaliyoti saytda o'tkazilmaydi: talabalar amaliyotga biriktirilmaydi, lekin jami talabalarda sanaladi va shartnomani online oladi.",
+    "actionLabel": "Amal",
+    "mark": "Belgilash",
+    "unmark": "Olib tashlash",
+    "selectedStudents": "Tanlangan talabalar: {{n}}",
+    "groupPlaceholder": "Guruhni tanlang",
+    "dialogNote": "Faol biriktirishlar avtomatik bekor qilinmaydi — ular bo'lsa, saqlangach ko'rib chiqish oynasi ochiladi.",
+    "markedToast": "2-OTM belgisi qo'yildi: {{n}} talaba",
+    "unmarkedToast": "2-OTM belgisi olib tashlandi: {{n}} talaba",
+    "studentTitle": "Yo'nalishingiz (2-OTM) amaliyoti saytda o'tkazilmaydi",
+    "studentBody": "Shartnomani «{{section}}» bo'limi orqali online olasiz."
+  },
+  "staleAssignments": {
+    "title": "Biriktirishlarni ko'rib chiqish",
+    "description": "Bu talabalar o'qimaydi (bitirgan, haydalgan yoki akademik ta'tilda) yoki 2-OTM, lekin ularda hali tugamagan biriktirish bor. Avtomatik bekor qilinmaydi — keraklilarini tanlab, sabab bilan bekor qiling.",
+    "empty": "Ko'rib chiqiladigan biriktirish yo'q",
+    "selectAll": "Hammasini tanlash ({{n}})",
+    "reasonLabel": "Bekor qilish sababi",
+    "reasonPlaceholder": "Masalan: talaba haydalgan",
+    "keepNote": "Yakunlangan biriktirishlar, baholar va shartnomalar o'zgarmaydi.",
+    "later": "Keyinroq",
+    "cancelButton": "Bekor qilish ({{n}})",
+    "cancelledToast": "{{n}} ta biriktirish bekor qilindi ({{students}} talaba)",
+    "alertTitle": "Statusi o'zgargan talabalarning faol biriktirishlari bor",
+    "alertBody": "<0>{{count}} nafar</0> talaba o'qimaydi yoki 2-OTM, lekin hali tugamagan biriktirishi bor — ular monitoring va hisobotlarda sanalmoqda.",
+    "review": "Ko'rib chiqish"
   }
 }

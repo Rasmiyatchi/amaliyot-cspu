@@ -596,6 +596,7 @@ async def super_admin_delete_day(
 ) -> None:
     """Bitta kunni o'chiradi (masalan sanadan oldin adashib yashil qilingan). Boshqa kunlarga
     ta'sir qilmaydi. Amal audit jurnaliga eski holat va sabab bilan yoziladi."""
+    subjects = await audit.resolve_subjects(db, "attendance_day", day_id)
     snapshot = await svc.super_admin_delete_day(db, day_id)
     await audit.log(
         db,
@@ -606,6 +607,7 @@ async def super_admin_delete_day(
         summary=f"Davomat kuni o'chirildi ({snapshot['date']}, {snapshot['status']})",
         metadata={"before": snapshot, "reason": reason},
         request=request,
+        subjects=subjects,
     )
     await db.commit()
 
@@ -644,6 +646,7 @@ async def super_admin_set_range(
             **{k: (str(v) if isinstance(v, date) else v) for k, v in result.items()},
         },
         request=request,
+        subjects=await audit.students_of(db, "practice_assignment", [assignment_id]),
     )
     await db.commit()
     return AttendanceRangeSetResult.model_validate(result)
@@ -686,6 +689,7 @@ async def super_admin_bulk_set_range(
             ],
         },
         request=request,
+        subjects=await audit.students_of(db, "practice_assignment", payload.assignment_ids),
     )
     await db.commit()
     return AttendanceBulkRangeSetResult.model_validate(result)
@@ -723,6 +727,7 @@ async def super_admin_bulk_update(
             "note": payload.note,
         },
         request=request,
+        subjects=await audit.students_of(db, "attendance_day", payload.day_ids),
     )
     await db.commit()
     return BulkAttendanceActionResult.model_validate(res)

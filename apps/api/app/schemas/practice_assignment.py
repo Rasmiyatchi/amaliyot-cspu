@@ -76,6 +76,20 @@ class AssignmentReopenRequest(BaseModel):
     reason: str = Field(..., min_length=3, max_length=500)
 
 
+class TaskDeadlineExtension(BaseModel):
+    """Super Admin: muddati o'tgan topshiriqlarni talaba shu sanagacha (shu kun ham) yuklay
+    oladi; null — uzaytirishni bekor qilish."""
+
+    until: date | None = None
+
+
+class GradingDeadlineOverride(BaseModel):
+    """Super Admin: shu talaba (biriktirish) uchun rahbar baholash muddati; null — sozlamadagiga
+    qaytarish."""
+
+    deadline: date | None = None
+
+
 class PracticeAssignmentRead(BaseModel):
     id: UUID
 
@@ -126,6 +140,17 @@ class PracticeAssignmentRead(BaseModel):
     notes: str | None
     #: Qayta biriktirishda manba (oldingi semestr) biriktirishi
     source_assignment_id: UUID | None = None
+
+    #: Rahbar baholash qulfi (2026-12-23) — faqat rahbarning «/my» ro'yxati va bitta
+    #: biriktirish (GET /{id}) javobida to'ldiriladi; boshqa joyda standart qiymatlar.
+    grading_deadline: date | None = None
+    grading_deadline_passed: bool = False
+    student_restricted: bool = False
+    #: Super Admin uzaytirgan sana va sozlamadan chiqadigan muddat (uzaytirishsiz)
+    grading_deadline_override: date | None = None
+    grading_deadline_default: date | None = None
+    #: Topshiriq deadline qulfi (2026-12-23): Super Admin talabaga shu sanagacha yuklashni ochgan
+    task_deadline_extension: date | None = None
 
     created_at: datetime
     updated_at: datetime

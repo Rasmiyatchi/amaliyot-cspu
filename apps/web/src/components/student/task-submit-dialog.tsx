@@ -1,4 +1,4 @@
-import { Loader2, Send } from "lucide-react";
+import { Loader2, Lock, Send } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -6,7 +6,10 @@ import { toast } from "sonner";
 import { TaskStatusBadge } from "@/components/admin/tasks/task-status-badge";
 import { TaskCategoryBadge, TaskTypeLabel } from "@/components/admin/tasks/task-type-badge";
 import { AttachmentsSection } from "@/components/attachments-section";
-import { formatTashkentDateTime } from "@/components/attendance/attendance-date-utils";
+import {
+  formatTashkentDate,
+  formatTashkentDateTime,
+} from "@/components/attendance/attendance-date-utils";
 import { describeRequestError } from "@/components/attendance/request-error";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -64,6 +67,13 @@ function TaskSubmitDialogBody({ task, onClose }: { task: Task; onClose: () => vo
   };
 
   const isApproved = task.status === "approved";
+  // Deadline qulfi (2026-12-23): muddat o'tgan — faqat Super Admin qayta ochadi
+  const deadlineLocked = !isApproved && !!task.submission_locked;
+  const readOnly = isApproved || deadlineLocked;
+  const extendedUntil =
+    !readOnly && task.deadline_extended && task.submission_open_until
+      ? task.submission_open_until
+      : null;
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -115,6 +125,34 @@ function TaskSubmitDialogBody({ task, onClose }: { task: Task; onClose: () => vo
           </Alert>
         )}
 
+        {deadlineLocked && (
+          <Alert variant="destructive" className="py-2.5 px-3">
+            <Lock className="h-4 w-4" />
+            <AlertDescription>
+              <div className="font-medium text-xs sm:text-sm">
+                {t("studentTaskSubmitDialog.deadlineLockedTitle")}
+              </div>
+              <div className="mt-1 text-xs sm:text-sm">
+                {t("studentTaskSubmitDialog.deadlineLockedHint", {
+                  date: task.submission_open_until
+                    ? formatTashkentDate(task.submission_open_until, locale)
+                    : "—",
+                })}
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {extendedUntil && (
+          <Alert className="border-amber-500/30 bg-amber-500/5 py-2.5 px-3">
+            <AlertDescription className="text-xs sm:text-sm">
+              {t("studentTaskSubmitDialog.deadlineExtended", {
+                date: formatTashkentDate(extendedUntil, locale),
+              })}
+            </AlertDescription>
+          </Alert>
+        )}
+
         {isApproved && (
           <Alert className="border-success/30 bg-success/5 py-2.5 px-3">
             <AlertDescription>
@@ -149,7 +187,7 @@ function TaskSubmitDialogBody({ task, onClose }: { task: Task; onClose: () => vo
             id="submission"
             value={content}
             onChange={(e) => setContent(e.target.value)}
-            disabled={isApproved}
+            disabled={readOnly}
             rows={5}
             className="mt-1.5 w-full rounded-md border border-input bg-transparent px-3 py-2 text-xs sm:text-sm disabled:opacity-60 focus:outline-none focus:ring-1 focus:ring-ring"
             placeholder={t("studentTaskSubmitDialog.submissionPlaceholder")}
@@ -173,14 +211,14 @@ function TaskSubmitDialogBody({ task, onClose }: { task: Task; onClose: () => vo
           kind="task"
           entityId={task.id}
           attachments={task.attachments ?? []}
-          canEdit={!isApproved}
+          canEdit={!readOnly}
         />
 
         <DialogFooter className="flex-col-reverse sm:flex-row gap-2 sm:gap-2 pt-2">
           <Button variant="ghost" onClick={onClose} className="w-full sm:w-auto">
             {t("common.close")}
           </Button>
-          {!isApproved && (
+          {!readOnly && (
             <Button
               onClick={handleSubmit}
               disabled={submit.isPending || content.trim().length < 3}

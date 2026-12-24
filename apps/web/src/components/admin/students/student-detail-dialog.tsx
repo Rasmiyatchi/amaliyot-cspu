@@ -9,6 +9,7 @@ import {
   RestrictionFormDialog,
   type RestrictionPreset,
 } from "@/components/admin/access-restrictions/restriction-form-dialog";
+import { AuditHistorySection } from "@/components/admin/audit/audit-history-panel";
 import { CredentialsSection } from "@/components/admin/credentials-section";
 import { DailyHoursSection } from "@/components/admin/students/daily-hours-section";
 import { PracticeHoursSection } from "@/components/admin/students/practice-hours-section";
@@ -16,7 +17,10 @@ import { StudentAvatar } from "@/components/admin/students/student-avatar";
 import { formatTashkentDateTime } from "@/components/attendance/attendance-date-utils";
 import { describeRequestError } from "@/components/attendance/request-error";
 import { StudentFormDialog } from "@/components/admin/students/student-form-dialog";
-import { StudentStatusBadge } from "@/components/admin/students/students-status-badge";
+import {
+  PracticeExemptBadge,
+  StudentStatusBadge,
+} from "@/components/admin/students/students-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -326,8 +330,9 @@ export function StudentDetailDialog({ student: row, onClose, onDeleted }: Props)
                     ID: {student.hemis_id} · {student.username}
                   </div>
                 </div>
-                <div className="shrink-0">
+                <div className="flex shrink-0 flex-col items-end gap-1">
                   <StudentStatusBadge status={student.status} />
+                  {student.practice_exempt && <PracticeExemptBadge />}
                 </div>
               </DialogTitle>
               <DialogDescription className="text-xs sm:text-sm">
@@ -588,6 +593,10 @@ export function StudentDetailDialog({ student: row, onClose, onDeleted }: Props)
                     </div>
                   )}
                 </div>
+
+                <Separator />
+                {/* Tarix (2026-12-23): talabaga tegishli audit yozuvlari — faqat Super Admin */}
+                <AuditHistorySection key={`hist-${student.id}`} studentId={student.id} />
               </>
             )}
 

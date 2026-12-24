@@ -73,6 +73,7 @@ async def deactivate_restriction(
 async def delete_restriction(
     id_: UUID, request: Request, db: SessionDep, user: RequireSuperAdmin
 ) -> None:
+    subjects = await audit.resolve_subjects(db, "access_restriction", id_)
     snapshot = await svc.delete_restriction(db, id_)
     await audit.log(
         db,
@@ -83,6 +84,7 @@ async def delete_restriction(
         summary="Kirish cheklovi o'chirildi",
         metadata=snapshot,
         request=request,
+        subjects=subjects,
     )
     await db.commit()
     svc.invalidate_cache()  # commit'dan keyin — oraliqda keshga tushgan eski holat chiqib ketsin

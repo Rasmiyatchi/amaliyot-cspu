@@ -9,8 +9,8 @@ Super admin'gina ko'rishi mumkin. RBAC kuzatuvi va xavfsizlik audit'lari uchun.
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, String, Text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import ForeignKey, Index, String, Text, Uuid
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDMixin
@@ -18,6 +18,13 @@ from app.db.base import Base, TimestampMixin, UUIDMixin
 
 class AuditLog(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "audit_logs"
+    __table_args__ = (
+        Index(
+            "ix_audit_logs_subject_student_ids",
+            "subject_student_ids",
+            postgresql_using="gin",
+        ),
+    )
 
     actor_user_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
@@ -40,6 +47,12 @@ class AuditLog(UUIDMixin, TimestampMixin, Base):
     )
     metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB, nullable=True, comment="Qo'shimcha kontekst — before/after diff yoki sabab"
+    )
+
+    # Amal ta'sir qilgan talabalar (students.id) — talaba «Tarix»i uchun (2026-12-23).
+    # Yozuv paytida aniqlanadi; undan oldingi yozuvlarda NULL (ular obyekt bo'yicha topiladi).
+    subject_student_ids: Mapped[list[UUID] | None] = mapped_column(
+        ARRAY(Uuid), nullable=True, comment="Ta'sirlangan talabalar (students.id)"
     )
 
     ip: Mapped[str | None] = mapped_column(String(45), nullable=True)

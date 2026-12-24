@@ -24,13 +24,16 @@ from app.schemas.practice_assignment import (
     AssignmentFacets,
     AssignmentReopenRequest,
     BulkAssignmentResult,
+    GradingDeadlineOverride,
     PracticeAssignmentBulkCreate,
     PracticeAssignmentCreate,
     PracticeAssignmentRead,
     PracticeAssignmentUpdate,
+    TaskDeadlineExtension,
 )
 from app.services import assignment_bulk as bulk_svc
 from app.services import audit_log as audit
+from app.services import grading_lock
 from app.services import practice_assignment as svc
 from app.services.scoping import assert_assignment_access, assert_students_in_scope
 
@@ -151,6 +154,9 @@ async def my_assignments(
     items = await svc.list_my_assignments(
         db, user, academic_year_id=academic_year_id, semester=semester
     )
+    if user.role == UserRole.SUPERVISOR:
+        # Baholash muddati va «kirish cheklangan» belgisi — rahbar sahifasi tugmalarni yopadi
+        await grading_lock.attach_lock_info(db, items)
     return [PracticeAssignmentRead.model_validate(i) for i in items]
 
 
@@ -181,6 +187,7 @@ async def reassign_assignments(
             ),
             metadata=meta,
             request=request,
+            subjects=await audit.students_of(db, "practice_assignment", result.assignment_ids),
         )
         await db.commit()
     return result
@@ -210,6 +217,9 @@ async def bulk_update_assignments(
             ),
             metadata=meta,
             request=request,
+            subjects=await audit.students_of(
+                db, "practice_assignment", [i.assignment_id for i in result.items if i.ok]
+            ),
         )
         await db.commit()
     return result
@@ -220,7 +230,80 @@ async def get_assignment(
     id_: UUID, db: SessionDep, user: RequirePractice
 ) -> PracticeAssignmentRead:
     await assert_assignment_access(db, user, id_)
-    return PracticeAssignmentRead.model_validate(await svc.get_assignment(db, id_))
+    item = await svc.get_assignment(db, id_)
+    await grading_lock.attach_lock_info(db, [item])
+    return PracticeAssignmentRead.model_validate(item)
+
+
+@router.put(
+    "/{id_}/grading-deadline",
+    response_model=PracticeAssignmentRead,
+    summary="Super admin: shu talaba uchun rahbar baholash muddatini uzaytirish (null — bekor)",
+)
+async def set_grading_deadline(
+    id_: UUID,
+    data: GradingDeadlineOverride,
+    request: Request,
+    db: SessionDep,
+    user: RequireSuperAdmin,
+) -> PracticeAssignmentRead:
+    before, after = await svc.set_grading_deadline_override(db, id_, data.deadline)
+    item = await svc.get_assignment(db, id_)
+    await audit.log(
+        db,
+        actor=user,
+        action="update",
+        entity_type="practice_assignment",
+        entity_id=id_,
+        summary=(
+            f"Rahbar baholash muddati uzaytirildi: {_label(item)} — {after:%d.%m.%Y}"
+            if after is not None
+            else f"Rahbar baholash muddati sozlamadagiga qaytarildi: {_label(item)}"
+        ),
+        metadata={
+            "changes": [{"field": "grading_deadline_override", "before": before, "after": after}]
+        },
+        request=request,
+    )
+    await db.commit()
+    await grading_lock.attach_lock_info(db, [item])
+    return PracticeAssignmentRead.model_validate(item)
+
+
+@router.put(
+    "/{id_}/task-deadline",
+    response_model=PracticeAssignmentRead,
+    summary="Super admin: muddati o'tgan topshiriqlarni shu sanagacha ochish (null — bekor)",
+)
+async def set_task_deadline(
+    id_: UUID,
+    data: TaskDeadlineExtension,
+    request: Request,
+    db: SessionDep,
+    user: RequireSuperAdmin,
+) -> PracticeAssignmentRead:
+    before, after = await svc.set_task_deadline_extension(db, id_, data.until)
+    item = await svc.get_assignment(db, id_)
+    if before != after:
+        await audit.log(
+            db,
+            actor=user,
+            action="update",
+            entity_type="practice_assignment",
+            entity_id=id_,
+            summary=(
+                f"Topshiriqlarni yuklash muddati uzaytirildi: {_label(item)} — {after:%d.%m.%Y}"
+                if after is not None
+                else f"Topshiriqlarni yuklash muddati uzaytirishi bekor qilindi: {_label(item)}"
+            ),
+            metadata={
+                "changes": [{"field": "task_deadline_extension", "before": before, "after": after}]
+            },
+            request=request,
+        )
+    await db.commit()
+    await grading_lock.attach_lock_info(db, [item])
+    return PracticeAssignmentRead.model_validate(item)
 
 
 @router.post(
@@ -276,6 +359,7 @@ async def bulk_create(
             "params": data.model_dump(exclude={"student_ids"}),
         },
         request=request,
+        subjects=await audit.students_of(db, "practice_assignment", result.assignment_ids),
     )
     await db.commit()
     return result
@@ -357,5 +441,6 @@ async def delete_assignment(
         summary=f"Biriktirish o'chirildi: {_label(existing)}",
         metadata={"before": snapshot},
         request=request,
+        subjects=[existing.get("student_id")],
     )
     await db.commit()

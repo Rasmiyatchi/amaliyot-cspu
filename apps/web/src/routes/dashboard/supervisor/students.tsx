@@ -1,11 +1,12 @@
-import { Inbox, Loader2, Search, Users } from "lucide-react";
+import { CalendarClock, Inbox, Loader2, Search, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { AssignmentStatusBadge } from "@/components/admin/assignments/assignment-status-badge";
 import { GradePanel } from "@/components/admin/assignments/grade-panel";
-import { formatTashkentDate } from "@/components/attendance/attendance-date-utils";
+import { formatTashkentDate, todayStr } from "@/components/attendance/attendance-date-utils";
 import { FinalReportStatusBadge } from "@/components/supervisor/final-report-status-badge";
+import { GradingLockBadge } from "@/components/supervisor/grading-lock-notice";
 import { QaydnomaCard, QaydnomaSingleButton } from "@/components/supervisor/qaydnoma-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +40,7 @@ import { useAcademicYears } from "@/lib/api/academic";
 import { useMyAssignments } from "@/lib/api/assignments";
 import { useFinalReports, type FinalReport } from "@/lib/api/final-reports";
 import type { AssignmentStatus, PracticeAssignment, Semester, UUID } from "@/lib/api/types";
+import { soonDeadlines, supervisorLock } from "@/lib/grading-lock";
 
 const ALL = "__all__";
 /** O'quv yili filtri: faol yil (server default) | `all` (backend'ning hujjatlashtirilgan sentineli) | UUID */
@@ -131,6 +133,12 @@ export function SupervisorStudentsPage() {
   }, [rows, t]);
 
   const locale = dateLocale();
+  const today = todayStr();
+  // Baholash muddati yaqin talabalar (2026-12-23) — muddat o'tgach baholash yopiladi
+  const soon = useMemo(
+    () => soonDeadlines((data ?? []).filter((a) => a.status !== "cancelled"), today),
+    [data, today],
+  );
   // Bekor qilingan amaliyotni baholab bo'lmaydi — faqat ko'rish
   const gradingReadOnly = grading?.status === "cancelled";
   // Baholash oynasi ro'yxatdagi eski nusxani ushlaydi — yakunlangandan keyin yangi baho
@@ -242,6 +250,18 @@ export function SupervisorStudentsPage() {
           )}
         </div>
 
+        {soon.count > 0 && soon.nearest && (
+          <Alert>
+            <CalendarClock className="h-4 w-4" />
+            <AlertDescription>
+              {t("gradingLock.dashboardSoon", {
+                count: soon.count,
+                date: formatTashkentDate(soon.nearest, locale),
+              })}
+            </AlertDescription>
+          </Alert>
+        )}
+
         {isPending && (
           <div className="flex h-24 items-center justify-center">
             <Loader2
@@ -347,6 +367,9 @@ export function SupervisorStudentsPage() {
                             <div className="flex flex-col items-start gap-1">
                               <AssignmentStatusBadge status={a.status} />
                               {report && <FinalReportStatusBadge status={report.status} compact />}
+                              {a.status !== "cancelled" && (
+                                <GradingLockBadge lock={supervisorLock(a, today)} />
+                              )}
                             </div>
                           </TableCell>
                           <TableCell>
@@ -384,7 +407,9 @@ export function SupervisorStudentsPage() {
               <AlertDescription>{t("supervisorStudents.cancelledReadOnly")}</AlertDescription>
             </Alert>
           )}
-          {grading && <GradePanel assignmentId={grading.id} readOnly={gradingReadOnly} />}
+          {grading && (
+            <GradePanel assignmentId={grading.id} readOnly={gradingReadOnly} supervisorView />
+          )}
           {gradingFresh &&
             !gradingReadOnly &&
             gradingFresh.final_grade !== null &&

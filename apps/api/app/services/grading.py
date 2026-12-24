@@ -48,7 +48,9 @@ from app.models.practice_type import PracticeType
 from app.models.supervisor import Supervisor
 from app.models.task import Task, TaskTemplate
 from app.models.user import User
+from app.services import grading_lock
 from app.services.attendance_stats import compute_percent
+from app.services.grading_lock import UNLOCKED, GradingLock
 
 # Topshiriq ballaridan avtomatik hisoblanadigan mezon kalitlari (seed'dagi nomlar).
 TASK_CRITERION_KEYS = frozenset({"tasks", "practical"})
@@ -118,6 +120,9 @@ GRADE5_SCALE: tuple[tuple[int, int], ...] = ((90, 5), (70, 4), (60, 3))
 #: 59% va undan past — 0 (foydalanuvchi qarori; "2 (qoniqarsiz)" kerak bo'lsa — shu yerda)
 FAIL_GRADE = 0
 
+#: Baholash muddati o'tgach baholanmay qolgan qo'lda qo'yiladigan mezon izohi (2026-12-23)
+UNGRADED_AFTER_DEADLINE = "Muddatda baholanmagan — 0 ball"
+
 
 def grade5(total: int | None, max_total: int) -> int | None:
     """Umumiy ballni HEMIS bahosiga o'giradi: 90/70/60 % → 5/4/3, qolgani — FAIL_GRADE.
@@ -182,6 +187,9 @@ async def compute_breakdowns(
     # Davomat — faqat bugungacha (Toshkent) bo'lgan kunlar: oldindan yashil qilingan KELAJAK
     # kunlar bahoni oshirmasin; maxraj ham bugungacha.
     today = today_uzb()
+    # Rahbar baholash qulfi (2026-12-23): muddat o'tgan bo'lsa baholanmagan qo'lda qo'yiladigan
+    # mezon 0; cheklov va muddat holati javobda (sahifa tugmalarni yopadi)
+    locks = await grading_lock.lock_states(db, assignments, today=today)
     att: dict[UUID, dict[str, int]] = {
         aid: {s.value: 0 for s in AttendanceDayStatus} for aid in found
     }
@@ -247,6 +255,7 @@ async def compute_breakdowns(
             task_earned.get(asn.id, 0),
             spiritual_earned.get(asn.id, 0),
             today,
+            lock=locks.get(asn.id, UNLOCKED),
         )
     return out
 
@@ -258,8 +267,14 @@ def _breakdown(
     task_earned: int,
     spiritual_earned: int,
     today: date,
+    *,
+    lock: GradingLock = UNLOCKED,
 ) -> dict[str, Any]:
-    """Bitta biriktirishning ball tarkibi — so'rovlar natijasidan (sof funksiya)."""
+    """Bitta biriktirishning ball tarkibi — so'rovlar natijasidan (sof funksiya).
+
+    Baholash muddati o'tgan bo'lsa (`lock.deadline_passed`) baholanmagan qo'lda qo'yiladigan
+    mezon 0 deb hisoblanadi (`auto_zero`) — qaydnoma shu holatda yakuniy bo'ladi.
+    """
     att_percent = compute_percent(
         green=att["green"],
         record_total=sum(att.values()),
@@ -280,6 +295,7 @@ def _breakdown(
             "max": cmax,
             "grader": c.get("grader"),
             "auto": is_auto(c),
+            "auto_zero": False,
         }
         if c.get("grader") == "system":
             entry["score"] = attendance_score(att_percent, cmax)
@@ -300,8 +316,13 @@ def _breakdown(
             )
         else:
             score = manual.get(key)
-            entry["score"] = int(score) if score is not None else None
-            entry["detail"] = None
+            if score is None and lock.deadline_passed:
+                entry["score"] = 0
+                entry["detail"] = UNGRADED_AFTER_DEADLINE
+                entry["auto_zero"] = True
+            else:
+                entry["score"] = int(score) if score is not None else None
+                entry["detail"] = None
         out.append(entry)
 
     missing = [c["key"] for c in out if c["score"] is None]
@@ -323,6 +344,7 @@ def _breakdown(
         "final_grade": asn.final_grade,
         "credit_earned": asn.credit_earned,
         "status": asn.status.value,
+        **lock.to_dict(),
     }
 
 
@@ -423,11 +445,19 @@ async def authorize(db: AsyncSession, assignment_id: UUID, user: User) -> Practi
     return asn
 
 
+async def authorize_write(db: AsyncSession, assignment_id: UUID, user: User) -> PracticeAssignment:
+    """`authorize` + rahbar uchun qulf (2026-12-23): kirishi cheklangan talaba yoki baholash
+    muddati o'tgan bo'lsa amaliyot rahbari baholay olmaydi."""
+    asn = await authorize(db, assignment_id, user)
+    await grading_lock.assert_supervisor_can_grade(db, user, asn)
+    return asn
+
+
 async def set_criterion_score(
     db: AsyncSession, assignment_id: UUID, key: str, score: int, user: User
 ) -> dict[str, Any]:
     """Qo'lda baholanadigan mezonga ball qo'yadi."""
-    asn = await authorize(db, assignment_id, user)
+    asn = await authorize_write(db, assignment_id, user)
     if asn.status == AssignmentStatus.CANCELLED:
         # finalize ham rad etadi — bekor qilingan amaliyotga ball yig'ilib qolmasin
         raise HTTPException(status.HTTP_409_CONFLICT, "Bekor qilingan amaliyotni baholab bo'lmaydi")
@@ -457,7 +487,7 @@ async def set_criterion_score(
 
 async def finalize_grade(db: AsyncSession, assignment_id: UUID, user: User) -> dict[str, Any]:
     """Amaliyotni yakunlaydi: umumiy ballni chiqaradi va kredit holatini belgilaydi."""
-    await authorize(db, assignment_id, user)
+    await authorize_write(db, assignment_id, user)
     breakdown = await compute_breakdown(db, assignment_id)
 
     if breakdown["missing_criteria"]:

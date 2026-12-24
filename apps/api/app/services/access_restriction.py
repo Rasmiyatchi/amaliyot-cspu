@@ -49,7 +49,7 @@ def invalidate_cache() -> None:
     _cache.clear()
 
 
-def _effective_clause() -> Any:
+def effective_clause() -> Any:
     now = datetime.now(UTC)
     return (
         AccessRestriction.is_active.is_(True),
@@ -79,7 +79,7 @@ async def find_active_for_user(db: AsyncSession, user: User) -> dict[str, Any] |
         await db.execute(
             select(AccessRestriction)
             .where(
-                *_effective_clause(),
+                *effective_clause(),
                 or_(
                     AccessRestriction.user_id == user.id,
                     AccessRestriction.group_id == group_subq,
@@ -165,7 +165,7 @@ async def list_restrictions(
         .order_by(AccessRestriction.created_at.desc())
     )
     if effective_only:
-        stmt = stmt.where(*_effective_clause())
+        stmt = stmt.where(*effective_clause())
     rows = (await db.execute(stmt)).all()
     out = []
     for row in rows:

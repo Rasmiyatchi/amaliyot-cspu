@@ -21,6 +21,8 @@ export type AuditLog = {
   user_agent: string | null;
   created_at: string;
   is_hidden?: boolean;
+  /** Ta'sirlangan talabalar (students.id) — 2026-12-23 dan keyingi yozuvlarda */
+  subject_student_ids?: UUID[] | null;
 };
 
 export type AuditLogFilters = {
@@ -38,6 +40,8 @@ export type AuditLogFilters = {
   exclude_action?: string[];
   /** Yashirilgan yozuvlarni ham ko'rsatish (faqat ROOT) */
   show_hidden?: boolean;
+  /** Talaba tarixi: shu talabaga tegishli barcha yozuvlar (students.id) */
+  student_id?: UUID;
 };
 
 export const auditLogKeys = {
@@ -58,6 +62,7 @@ function filtersParams(filters: AuditLogFilters): URLSearchParams {
   if (filters.faculty_id) p.set("faculty_id", filters.faculty_id);
   for (const a of filters.exclude_action ?? []) p.append("exclude_action", a);
   if (filters.show_hidden) p.set("show_hidden", "true");
+  if (filters.student_id) p.set("student_id", filters.student_id);
   return p;
 }
 

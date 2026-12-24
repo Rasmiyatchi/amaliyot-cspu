@@ -23,6 +23,7 @@ from app.models.practice_assignment import PracticeAssignment
 from app.models.practice_type import PracticeType
 from app.models.student import Student
 from app.models.user import User
+from app.services import grading_lock
 from app.services import system_settings as settings_svc
 from app.services.semester_period import effective_semester, semester_filter
 from app.services.uploads import clean_client_attachments, is_owned_by, uploads_path
@@ -431,6 +432,8 @@ async def review_report(
             raise HTTPException(
                 status.HTTP_403_FORBIDDEN, "Siz bu biriktirishga amaliyot rahbari emassiz"
             )
+        # Kirishi cheklangan talaba yoki baholash muddati o'tgan — rahbarga yopiq
+        await grading_lock.assert_supervisor_can_grade(db, user, asn)
 
     fr = await db.get(FinalReport, report_id)
     if not fr:
@@ -496,6 +499,7 @@ async def return_report(
             raise HTTPException(
                 status.HTTP_403_FORBIDDEN, "Siz bu biriktirishga amaliyot rahbari emassiz"
             )
+        await grading_lock.assert_supervisor_can_grade(db, user, asn)
     elif user.role == UserRole.ADMIN:
         await assert_assignment_access(db, user, asn.id)
 

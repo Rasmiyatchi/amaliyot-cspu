@@ -99,6 +99,7 @@ async def _audit(
     contract_id: UUID,
     summary: str,
     metadata: dict | None = None,
+    subjects: list[UUID] | None = None,
 ) -> None:
     """Shartnoma amallari audit jurnaliga (kim, qachon, qaysi shartnoma)."""
     from app.services import audit_log as audit
@@ -112,6 +113,7 @@ async def _audit(
         summary=summary,
         metadata=metadata,
         request=request,
+        subjects=subjects,
     )
     await db.commit()
 
@@ -337,9 +339,14 @@ async def unarchive_contract(
 async def delete_contract(
     id_: UUID, request: Request, db: SessionDep, user: RequireContracts
 ) -> None:
+    from app.services import audit_log as audit
+
     number = (await svc.get_contract(db, id_))["number"]
+    subjects = await audit.resolve_subjects(db, "contract", id_)
     await svc.delete_contract(db, id_)
-    await _audit(db, user, request, "delete", id_, f"Shartnoma o'chirildi: {number}")
+    await _audit(
+        db, user, request, "delete", id_, f"Shartnoma o'chirildi: {number}", subjects=subjects
+    )
 
 
 # ─── Public verification (NO AUTH) ────────────────────────

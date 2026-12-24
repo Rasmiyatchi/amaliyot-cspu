@@ -62,6 +62,8 @@ class UserMeResponse(BaseModel):
     email: str | None
     is_email_verified: bool = False
     is_profile_complete: bool = True
+    #: Faqat talaba: 2-OTM — amaliyot saytda o'tkazilmaydi (kabinetda xabar, shartnoma qoladi)
+    practice_exempt: bool = False
     role: UserRole
     first_name: str
     last_name: str

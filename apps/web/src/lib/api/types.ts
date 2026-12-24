@@ -5,6 +5,13 @@
  * Hozircha qo'lda — bizda kamroq model bor.
  */
 import type { DeviceInfo } from "@/lib/device-id";
+import type {
+  SeasonalDecorPublic,
+  SeasonalMotion,
+  SeasonalRole,
+  SeasonalScope,
+  SeasonalTheme,
+} from "@/lib/seasonal-decor";
 
 export type UUID = string;
 export type ISODate = string; // YYYY-MM-DD
@@ -174,6 +181,8 @@ export type Student = {
   degree_type: DegreeType | null;
 
   status: StudentStatus;
+  /** 2-OTM: yo'nalish amaliyoti saytda o'tkazilmaydi — biriktirilmaydi, jami talabalarda sanaladi */
+  practice_exempt?: boolean;
   created_at: ISODateTime;
   /** Individual kunlik majburiy amaliyot vaqti (daqiqa); null — umumiy sozlama */
   min_practice_minutes?: number | null;
@@ -326,6 +335,18 @@ export type PracticeAssignment = {
   source_assignment_id?: UUID | null;
   /** Semestr (ustun bo'sh bo'lsa backend sanadan aniqlaydi) — eski backend bermasligi mumkin */
   effective_semester?: Semester | null;
+  /**
+   * Rahbar baholash qulfi (2026-12-23) — faqat rahbarning «/my» ro'yxati va bitta biriktirish
+   * javobida to'ldiriladi. Muddat (sozlama o'chiq — null), o'tganmi, talaba kirishi cheklanganmi.
+   */
+  grading_deadline?: ISODate | null;
+  grading_deadline_passed?: boolean;
+  student_restricted?: boolean;
+  /** Super Admin uzaytirgan sana va sozlamadagi muddat (uzaytirishsiz) */
+  grading_deadline_override?: ISODate | null;
+  grading_deadline_default?: ISODate | null;
+  /** Topshiriq deadline qulfi: Super Admin talabaga shu sanagacha yuklashni ochgan */
+  task_deadline_extension?: ISODate | null;
   created_at: ISODateTime;
   updated_at: ISODateTime;
 };
@@ -442,6 +463,27 @@ export type SystemSettings = {
   /** Yakuniy hisobot muddati (2026-12-20): tugagach N kun; standart yoqilgan, 7 kun */
   final_report_deadline_enabled?: boolean;
   final_report_grace_days?: number;
+  /**
+   * Amaliyot rahbari baholash muddati (2026-12-23): semestr sanasi qo'yilgan bo'lsa — o'sha,
+   * aks holda amaliyot tugagach N kun. Standart o'chiq.
+   */
+  grading_deadline_enabled?: boolean;
+  grading_deadline_days?: number;
+  grading_deadline_fall_date?: ISODate | null;
+  grading_deadline_spring_date?: ISODate | null;
+  grading_deadline_enabled_on?: ISODate | null;
+  /** Mavsumiy bezak (2026-12-24) — faqat ko'rinish; standart o'chiq */
+  seasonal_decor_enabled?: boolean;
+  seasonal_decor_theme?: SeasonalTheme;
+  seasonal_decor_start?: ISODate | null;
+  seasonal_decor_end?: ISODate | null;
+  seasonal_decor_scope?: SeasonalScope;
+  seasonal_decor_motion?: SeasonalMotion;
+  seasonal_decor_roles?: SeasonalRole[];
+  seasonal_decor_student_extended?: boolean;
+  seasonal_decor_user_opt_out?: boolean;
+  /** Server hisoblaydi (Toshkent sanasi) */
+  seasonal_decor_active?: boolean;
   extra: Record<string, unknown>;
   created_at: ISODateTime;
   updated_at: ISODateTime;
@@ -454,6 +496,8 @@ export type SystemSettingsPublic = {
   maintenance_message: string | null;
   /** Fayl hajmi chegarasi (MB) — yuklashdan oldin tekshiriladi (`lib/upload.ts`). */
   max_file_size_mb?: number;
+  /** Mavsumiy bezak (2026-12-24); eski serverda bo'lmaydi */
+  seasonal_decor?: SeasonalDecorPublic;
 };
 
 export type SystemSettingsUpdate = Partial<{
@@ -473,6 +517,21 @@ export type SystemSettingsUpdate = Partial<{
   attendance_threshold: number;
   final_report_deadline_enabled: boolean;
   final_report_grace_days: number;
+  grading_deadline_enabled: boolean;
+  grading_deadline_days: number;
+  /** null — o'chirish (shu semestrga N kun qoidasi ishlaydi) */
+  grading_deadline_fall_date: ISODate | null;
+  grading_deadline_spring_date: ISODate | null;
+  seasonal_decor_enabled: boolean;
+  seasonal_decor_theme: SeasonalTheme;
+  /** null — o'chirish («qo'lda o'chirilguncha») */
+  seasonal_decor_start: ISODate | null;
+  seasonal_decor_end: ISODate | null;
+  seasonal_decor_scope: SeasonalScope;
+  seasonal_decor_motion: SeasonalMotion;
+  seasonal_decor_roles: SeasonalRole[];
+  seasonal_decor_student_extended: boolean;
+  seasonal_decor_user_opt_out: boolean;
 }>;
 
 // ─── Admins (admin + super_admin users) ──────────────────
@@ -663,6 +722,13 @@ export type Task = {
   due_date: string | null;
   due_date_source?: "individual" | "common" | null;
   is_overdue: boolean;
+  /**
+   * Deadline qulfi (2026-12-23): talaba shu kungacha (shu kun ham) yuklay oladi — Super Admin
+   * uzaytirgan bo'lsa kechroq sana; `submission_locked` — hozir yuklash yopiq.
+   */
+  submission_open_until?: ISODate | null;
+  submission_locked?: boolean;
+  deadline_extended?: boolean;
   notes: string | null;
   submitted_at: ISODateTime | null;
   points_earned: number | null;

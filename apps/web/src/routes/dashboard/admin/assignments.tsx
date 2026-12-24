@@ -29,7 +29,6 @@ import { GroupSearchSelect } from "@/components/admin/assignments/group-search-s
 import { OrganizationSearchSelect } from "@/components/admin/assignments/organization-search-select";
 import { ReassignDialog } from "@/components/admin/assignments/reassign-dialog";
 import { SupervisorSearchSelect } from "@/components/admin/assignments/supervisor-search-select";
-import { OverdueTasksCard } from "@/components/overdue-tasks-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -336,11 +335,6 @@ export function AssignmentsPage() {
             {t("adminAssignments.newAssignment")}
           </Button>
         </div>
-      </div>
-
-      {/* Muddati o'tgan topshiriqlar */}
-      <div className="mb-4">
-        <OverdueTasksCard />
       </div>
 
       {/* Status tabs */}

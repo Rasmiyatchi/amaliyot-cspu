@@ -83,6 +83,16 @@ class Student(UUIDMixin, TimestampMixin, Base):
         index=True,
     )
 
+    # 2-OTM (2026-12-24): talaba faol, lekin saytda amaliyot o'tmaydi — biriktirilmaydi va
+    # «biriktirilmagan» statistikasiga kirmaydi; shartnomani ariza orqali oladi.
+    practice_exempt: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="false",
+        index=True,
+        comment="2-OTM: saytda amaliyot o'tmaydi (biriktirilmaydi)",
+    )
+
     # ─── Davomat ───────────────────────────────────────────
     # Individual kunlik majburiy vaqt (daqiqa): "ketish" shundan keyin ochiladi.
     # NULL — umumiy sozlama (system_settings.min_practice_minutes).

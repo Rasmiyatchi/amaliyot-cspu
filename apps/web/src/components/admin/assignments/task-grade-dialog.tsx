@@ -279,6 +279,12 @@ function TaskGradeDialogBody({ task, onClose }: { task: Task; onClose: () => voi
                   className="mt-1 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm"
                   placeholder={t("assignmentsTaskGradeDialog.rejectReasonPlaceholder")}
                 />
+                {/* Deadline qulfi (2026-12-23): muddat o'tgan — rad etilsa talaba qayta yuklay olmaydi */}
+                {task.submission_locked && (
+                  <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                    {t("taskDeadlineLock.rejectWarning")}
+                  </p>
+                )}
               </div>
             </div>
           </>

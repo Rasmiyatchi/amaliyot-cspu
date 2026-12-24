@@ -24,6 +24,7 @@ from app.models.enums import DegreeType, EducationForm, Gender, StudentStatus, U
 from app.models.student import Student
 from app.models.user import User
 from app.schemas.hemis import HemisCredentials, HemisImportError, HemisImportResponse
+from app.services.student_eligibility import is_second_otm_group
 
 # Header normalizatsiya: Unicode apostrofni ASCII'ga
 _UNICODE_APOSTROPHES = {ord("‘"): "'", ord("’"): "'", ord("ʻ"): "'", ord("ʼ"): "'"}
@@ -397,6 +398,8 @@ async def import_students(
                     education_form=_parse_education_form(rec.get("education_form")),
                     degree_type=_parse_degree_type(rec.get("degree_type")),
                     status=StudentStatus.STUDYING,
+                    # «... (2-otm)-24/1» guruhi — saytda amaliyot o'tmaydi (admin olib tashlaydi)
+                    practice_exempt=is_second_otm_group(group_name),
                 )
                 db.add(student)
                 await db.flush()

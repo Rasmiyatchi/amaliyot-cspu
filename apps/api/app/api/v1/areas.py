@@ -2,13 +2,15 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Request, status
 
 from app.api.deps import RequireAdmin, RequirePartners
 from app.db.session import SessionDep
+from app.models.area import Area
 from app.schemas.area import AreaCreate, AreaRead, AreaUpdate
 from app.schemas.common import Paginated
 from app.services import area as svc
+from app.services import audit_log as audit
 
 router = APIRouter(prefix="/areas", tags=["areas"])
 
@@ -39,15 +41,35 @@ async def get_area(id_: UUID, db: SessionDep, _: RequireAdmin) -> AreaRead:
 
 
 @router.post("", response_model=AreaRead, status_code=status.HTTP_201_CREATED)
-async def create_area(data: AreaCreate, db: SessionDep, _: RequirePartners) -> AreaRead:
-    return AreaRead.model_validate(await svc.create_area(db, data))
+async def create_area(
+    data: AreaCreate, request: Request, db: SessionDep, user: RequirePartners
+) -> AreaRead:
+    read = AreaRead.model_validate(await svc.create_area(db, data))
+    await audit.record_change(
+        db, actor=user, request=request, model=Area, entity_type="area",
+        entity_id=read.id, before=None,
+    )
+    return read
 
 
 @router.patch("/{id_}", response_model=AreaRead)
-async def update_area(id_: UUID, data: AreaUpdate, db: SessionDep, _: RequirePartners) -> AreaRead:
-    return AreaRead.model_validate(await svc.update_area(db, id_, data))
+async def update_area(
+    id_: UUID, data: AreaUpdate, request: Request, db: SessionDep, user: RequirePartners
+) -> AreaRead:
+    before = await audit.snapshot_of(db, Area, id_)
+    read = AreaRead.model_validate(await svc.update_area(db, id_, data))
+    await audit.record_change(
+        db, actor=user, request=request, model=Area, entity_type="area",
+        entity_id=id_, before=before,
+    )
+    return read
 
 
 @router.delete("/{id_}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_area(id_: UUID, db: SessionDep, _: RequirePartners) -> None:
+async def delete_area(id_: UUID, request: Request, db: SessionDep, user: RequirePartners) -> None:
+    before = await audit.snapshot_of(db, Area, id_)
     await svc.delete_area(db, id_)
+    await audit.record_change(
+        db, actor=user, request=request, model=Area, entity_type="area",
+        entity_id=id_, before=before, deleted=True,
+    )

@@ -136,6 +136,7 @@ async def delete_report(
     db: SessionDep,
     user: CurrentUser,
 ) -> None:
+    subjects = await audit.resolve_subjects(db, "final_report", report_id)
     snap = await svc.delete_report(db, user, report_id)
     await audit.log(
         db,
@@ -146,6 +147,7 @@ async def delete_report(
         summary=f"Talaba yakuniy hisobotni o'chirdi: {snap.get('title') or '—'}",
         metadata=snap,
         request=request,
+        subjects=subjects,
     )
     await db.commit()
 

@@ -3,6 +3,7 @@ import {
   CalendarDays,
   CheckCircle2,
   GraduationCap,
+  Info,
   Loader2,
   RotateCw,
 } from "lucide-react";
@@ -18,6 +19,17 @@ import {
 } from "@/components/attendance/attendance-date-utils";
 import { describeRequestError } from "@/components/attendance/request-error";
 import { useTashkentToday } from "@/components/attendance/use-tashkent-today";
+import { SeasonalBanner, SeasonalPageLayer } from "@/components/seasonal/SeasonalBanner";
+import {
+  SeasonalBow,
+  SeasonalCheckInBurst,
+  SeasonalProgressCane,
+  SeasonalProgressSled,
+  SeasonalSnowCap,
+  SeasonalSnowman,
+  SeasonalStepOrnament,
+} from "@/components/seasonal/student-slots";
+import { useSeasonalDecor } from "@/components/seasonal/useSeasonalDecor";
 import { AttendanceCalendarCard } from "@/components/student/attendance-calendar-card";
 import { StudentAcademicPanel } from "@/components/student/academic-panel";
 import { StudentApplicationCard } from "@/components/student/application-card";
@@ -26,7 +38,7 @@ import { StudentDocumentsCard } from "@/components/student/documents-card";
 import { FinalReportCard } from "@/components/student/final-report-card";
 import { StudentInquiryCard } from "@/components/student/inquiry-card";
 import { PracticeMapCard } from "@/components/student/practice-map-card";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -34,6 +46,11 @@ import { dateLocale } from "@/i18n";
 import { useMyAssignments } from "@/lib/api/assignments";
 import { useTodayStatus } from "@/lib/api/attendance";
 import type { ISODate, PracticeAssignment } from "@/lib/api/types";
+import {
+  hasNewYearExtras,
+  hasWinteryExtras,
+  type ResolvedSeasonalDecor,
+} from "@/lib/seasonal-decor";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
 
@@ -92,12 +109,23 @@ function practiceTimeline(
 
 type Step = { key: string; title: string; detail: string; state: StepState };
 
-function StepBubble({ state, index }: { state: StepState; index: number }) {
+function StepBubble({
+  state,
+  index,
+  decor,
+}: {
+  state: StepState;
+  index: number;
+  decor: ResolvedSeasonalDecor | null;
+}) {
+  // Mavsumiy bezak (C6): joriy bosqich doirasi o'yinchoq kabi — o'lcham va matn o'zgarmaydi
+  const ornament = state === "current" && hasNewYearExtras(decor);
   return (
     <span
       aria-hidden="true"
       className={cn(
         "grid h-7 w-7 shrink-0 place-items-center rounded-full border text-[10px] font-black",
+        ornament && "relative",
         state === "complete" &&
           "border-emerald-500/40 text-emerald-600 dark:border-emerald-400/40 dark:text-emerald-400",
         state === "current" && "border-primary bg-primary text-primary-foreground",
@@ -109,6 +137,7 @@ function StepBubble({ state, index }: { state: StepState; index: number }) {
       ) : (
         String(index + 1).padStart(2, "0")
       )}
+      {ornament && <SeasonalStepOrnament decor={decor} />}
     </span>
   );
 }
@@ -117,6 +146,9 @@ export function StudentDashboard() {
   const { t } = useTranslation();
   const user = useAuthStore((s) => s.user);
   const todayIso = useTashkentToday();
+  // Mavsumiy bezak — faqat ko'rinish (absolute, aria-hidden); o'chiq bo'lsa null
+  const decor = useSeasonalDecor();
+  const wintery = hasWinteryExtras(decor);
   const {
     data: assignments,
     isPending: assignmentsPending,
@@ -211,7 +243,8 @@ export function StudentDashboard() {
   return (
     <main className="container mx-auto overflow-x-hidden px-3 py-4 sm:px-6 sm:py-8">
       <div className="mx-auto max-w-3xl space-y-4 sm:space-y-6">
-        <section className="dash-welcome gap-4">
+        <section className={cn("dash-welcome gap-4", decor && "sd-host")}>
+          {decor && <SeasonalBanner decor={decor} />}
           <div className="min-w-0">
             <span className="uppercase">
               {focus?.practice_type_name ?? t("studentDashboard.kickerDefault")}
@@ -234,20 +267,35 @@ export function StudentDashboard() {
           )}
         </section>
         {timeline && (
-          <div
-            className="dash-progress mb-6 overflow-hidden rounded-full"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={timeline.percent}
-            aria-label={t("studentDashboard.progressLabel")}
-          >
-            <i style={{ width: `${timeline.percent}%` }} />
+          // O'rovchi — progressdagi chana uchun (bar `overflow-hidden`); `mb-6` shu yerga
+          // ko'chirilgan, joylashuv aynan bir xil
+          <div className="relative mb-6">
+            <div
+              className="dash-progress overflow-hidden rounded-full"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={timeline.percent}
+              aria-label={t("studentDashboard.progressLabel")}
+            >
+              <i
+                style={
+                  hasNewYearExtras(decor)
+                    ? { width: `${timeline.percent}%`, position: "relative" }
+                    : { width: `${timeline.percent}%` }
+                }
+              >
+                <SeasonalProgressCane decor={decor} />
+              </i>
+            </div>
+            <SeasonalProgressSled decor={decor} percent={timeline.percent} />
           </div>
         )}
 
         {focus && steps.length > 0 && (
-          <article className="dash-card">
+          <article className={cn("dash-card", wintery && "relative")}>
+            <SeasonalSnowCap decor={decor} seed={11} />
+            <SeasonalSnowman decor={decor} />
             <div className="card-title">
               <div>
                 <span className="uppercase">{t("studentDashboard.statusKicker")}</span>
@@ -262,7 +310,7 @@ export function StudentDashboard() {
                   className="flex items-center gap-3.5 py-2.5"
                   aria-current={step.state === "current" ? "step" : undefined}
                 >
-                  <StepBubble state={step.state} index={idx} />
+                  <StepBubble state={step.state} index={idx} decor={decor} />
                   <div className="min-w-0">
                     <p className="text-xs font-extrabold text-foreground">
                       {step.title}
@@ -279,6 +327,17 @@ export function StudentDashboard() {
               ))}
             </ol>
           </article>
+        )}
+
+        {/* 2-OTM: amaliyot saytda o'tkazilmaydi; shartnoma «Amaliyot arizalari» orqali online */}
+        {user?.practice_exempt && (
+          <Alert variant="info">
+            <Info className="h-4 w-4" />
+            <AlertTitle>{t("practiceExempt.studentTitle")}</AlertTitle>
+            <AlertDescription>
+              {t("practiceExempt.studentBody", { section: t("studentApplicationCard.title") })}
+            </AlertDescription>
+          </Alert>
         )}
 
         {assignmentsPending && (
@@ -304,8 +363,9 @@ export function StudentDashboard() {
           </Alert>
         )}
 
-        {!assignmentsPending && !assignmentsFailed && !focus && (
-          <Card>
+        {!assignmentsPending && !assignmentsFailed && !focus && !user?.practice_exempt && (
+          <Card className={cn(wintery && "relative")}>
+            <SeasonalSnowCap decor={decor} seed={14} />
             <CardContent className="pt-6">
               <EmptyState
                 icon={CalendarDays}
@@ -319,11 +379,13 @@ export function StudentDashboard() {
         {focus && timeline && (
           <>
             {isOpen && (
-              <Card>
+              <Card className={cn(wintery && "relative")}>
+                <SeasonalSnowCap decor={decor} seed={12} />
+                <SeasonalBow decor={decor} />
                 <CardHeader>
                   <CardTitle className="text-base">{t("student.todayAttendance")}</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-3">
+                <CardContent className="space-y-3" data-sd-checkin-area>
                   {canCheckIn ? (
                     <CheckInButton
                       assignmentId={focus.id}
@@ -351,6 +413,7 @@ export function StudentDashboard() {
                     </div>
                   )}
                 </CardContent>
+                <SeasonalCheckInBurst decor={decor} />
               </Card>
             )}
 
@@ -361,7 +424,8 @@ export function StudentDashboard() {
             <AttendanceCalendarCard assignment={focus} />
 
             {/* Amaliyot muddati */}
-            <Card>
+            <Card className={cn(wintery && "relative")}>
+              <SeasonalSnowCap decor={decor} seed={13} />
               <CardHeader>
                 <CardTitle className="text-base">{t("student.practicePeriod")}</CardTitle>
               </CardHeader>
@@ -413,6 +477,8 @@ export function StudentDashboard() {
         {/* Adminga murojaat (chat) */}
         <StudentInquiryCard />
       </div>
+      {/* Mavsumiy bezak: sahifa ustidagi shaffof qatlam (scope = page) */}
+      <SeasonalPageLayer decor={decor} />
     </main>
   );
 }

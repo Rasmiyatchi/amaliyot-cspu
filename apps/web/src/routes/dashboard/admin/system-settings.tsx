@@ -21,6 +21,8 @@ import {
 } from "@/components/attendance/practice-duration";
 import { AttendanceControlCard } from "@/components/admin/attendance-control/attendance-control-card";
 import { FinalReportDeadlineCard } from "@/components/admin/final-report-deadline/final-report-deadline-card";
+import { GradingDeadlineCard } from "@/components/admin/grading-deadline/grading-deadline-card";
+import { SeasonalDecorCard } from "@/components/admin/seasonal-decor/seasonal-decor-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -329,6 +331,12 @@ export function SystemSettingsPage() {
 
           {/* Yakuniy hisobot topshirish muddati (2026-12-20) — o'z saqlash tugmasi bilan */}
           <FinalReportDeadlineCard settings={data} />
+
+          {/* Mavsumiy bezak (2026-12-24) — faqat ko'rinish, o'z saqlash tugmasi bilan */}
+          <SeasonalDecorCard settings={data} canEdit={isSuperAdmin} />
+
+          {/* Amaliyot rahbari baholash muddati (2026-12-23) — o'z saqlash tugmasi bilan */}
+          <GradingDeadlineCard settings={data} />
 
           {/* Kirish: birinchi kirishda parolni majburiy almashtirish */}
           <Card>

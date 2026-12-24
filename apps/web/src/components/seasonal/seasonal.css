@@ -1,0 +1,950 @@
+/*
+ * Mavsumiy bezak (2026-12-24) — faqat ko'rinish. Barcha klass va keyframes `sd-` prefiksli.
+ * Manba: docs/design/seasonal-decor/mavsumiy_bezak_namuna.html (o'lcham, rang, davomiylik aynan).
+ * Bu fayl lazy chunk ichida yuklanadi: bezak o'chiq bo'lsa umuman yuklanmaydi.
+ * Har bir bezak elementi joy egallamaydi (absolute/fixed) va bosishni to'smaydi.
+ */
+
+/* --- banner ulanishi: faqat bezak faol bo'lganda `.sd-host` qo'shiladi --- */
+.sd-host {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.sd-host > :not(.sd-fx) {
+  position: relative;
+  z-index: 1;
+}
+.sd-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.sd-fx *,
+.sd-page *,
+.sd-x,
+.sd-x * {
+  pointer-events: none;
+}
+.sd-layer {
+  position: absolute;
+  inset: 0;
+  transition: opacity 1.4s ease-in-out;
+}
+.sd-pt {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 16%, #000 70%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 16%, #000 70%, transparent 100%);
+}
+.sd-hm {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 12%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 12%, #000 88%, transparent 100%);
+}
+.sd-abs {
+  position: absolute;
+}
+
+/* qor */
+.sd-sn {
+  position: absolute;
+  top: -8px;
+  border-radius: 50%;
+  opacity: 0;
+  animation: sd-snA linear infinite;
+  will-change: transform, opacity;
+}
+.sd-sn.sd-b {
+  animation-name: sd-snB;
+}
+@keyframes sd-snA {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  14% {
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(12px, 105px, 0);
+  }
+  86% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-6px, 210px, 0);
+    opacity: 0;
+  }
+}
+@keyframes sd-snB {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  14% {
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(-12px, 105px, 0);
+  }
+  86% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(8px, 210px, 0);
+    opacity: 0;
+  }
+}
+
+/* yulduz, shimol yog'dusi, uchar yulduz, oy */
+.sd-st {
+  position: absolute;
+  border-radius: 50%;
+  background: #fff;
+  animation: sd-tw ease-in-out infinite;
+}
+@keyframes sd-tw {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.7);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+.sd-au {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(20px);
+  animation: sd-aur 16s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+@keyframes sd-aur {
+  0% {
+    transform: translateX(-7%) scaleY(0.85) rotate(-5deg);
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateX(9%) scaleY(1.2) rotate(4deg);
+    opacity: 0.95;
+  }
+}
+.sd-ss {
+  position: absolute;
+  height: 1.5px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff);
+  opacity: 0;
+  transform: rotate(17deg);
+  animation: sd-shoot 10s ease-in infinite;
+}
+@keyframes sd-shoot {
+  0%,
+  84% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(17deg);
+  }
+  87% {
+    opacity: 1;
+  }
+  95% {
+    opacity: 0;
+    transform: translate(230px, 70px) rotate(17deg);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.sd-moon {
+  position: absolute;
+  filter: drop-shadow(0 0 10px rgba(253, 230, 138, 0.55));
+}
+/* oy nuri — faqat opacity animatsiyasi (filter animatsiyasi GPU'da qimmat) */
+.sd-moon-glow {
+  position: absolute;
+  border-radius: 50%;
+  box-shadow: 0 0 18px 6px rgba(253, 230, 138, 0.5);
+  opacity: 0;
+  animation: sd-glow 6s ease-in-out infinite;
+}
+@keyframes sd-glow {
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Yangi yil */
+.sd-bl {
+  position: absolute;
+  width: 7px;
+  height: 10px;
+  margin-left: -3.5px;
+  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  animation: sd-bulb 2.4s ease-in-out infinite;
+}
+.sd-blink-bulb {
+  animation: sd-bulb 2.4s ease-in-out infinite;
+}
+@keyframes sd-bulb {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.sd-d1 {
+  animation-delay: -0.6s;
+}
+.sd-d2 {
+  animation-delay: -1.2s;
+}
+.sd-d3 {
+  animation-delay: -1.8s;
+}
+.sd-sp {
+  position: absolute;
+  animation: sd-spk ease-in-out infinite;
+}
+@keyframes sd-spk {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1) rotate(45deg);
+  }
+}
+
+/* yomg'ir */
+.sd-rd {
+  position: absolute;
+  top: -28px;
+  width: 1.5px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgba(191, 219, 254, 0), rgba(191, 219, 254, 0.9));
+  opacity: 0;
+  animation: sd-rain linear infinite;
+  will-change: transform, opacity;
+}
+@keyframes sd-rain {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(10deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-38px, 215px, 0) rotate(10deg);
+    opacity: 0;
+  }
+}
+.sd-rp {
+  position: absolute;
+  width: 22px;
+  height: 5px;
+  border-radius: 50%;
+  border: 1px solid rgba(191, 219, 254, 0.6);
+  opacity: 0;
+  animation: sd-rip 1.8s ease-out infinite;
+}
+@keyframes sd-rip {
+  0% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+/* chaqmoq — qisqa chaqnash emas, yumshoq radial yorug'lik (sekundiga 3 martadan kam) */
+.sd-flash {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(224, 231, 255, 0.55), rgba(224, 231, 255, 0));
+  opacity: 0;
+  animation: sd-flash 11s ease-in-out infinite;
+}
+@keyframes sd-flash {
+  0%,
+  90%,
+  100% {
+    opacity: 0;
+  }
+  92% {
+    opacity: 0.8;
+  }
+  94% {
+    opacity: 0.2;
+  }
+  96% {
+    opacity: 0.6;
+  }
+}
+
+/* bulut */
+.sd-cw {
+  position: absolute;
+  inset: 0;
+  animation: sd-cloud linear infinite;
+  will-change: transform;
+}
+@keyframes sd-cloud {
+  from {
+    transform: translateX(-48%);
+  }
+  to {
+    transform: translateX(104%);
+  }
+}
+.sd-cw svg {
+  position: absolute;
+  left: 0;
+  filter: blur(1.5px);
+}
+.sd-sun {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(254, 240, 138, 0.95) 0,
+    rgba(253, 224, 71, 0.55) 16%,
+    rgba(253, 224, 71, 0.12) 38%,
+    rgba(253, 224, 71, 0) 62%
+  );
+}
+.sd-ray {
+  position: absolute;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    rgba(254, 240, 138, 0.2) 0deg 5deg,
+    rgba(254, 240, 138, 0) 5deg 15deg
+  );
+  -webkit-mask-image: radial-gradient(circle, #000 12%, transparent 68%);
+  mask-image: radial-gradient(circle, #000 12%, transparent 68%);
+  animation: sd-rot 70s linear infinite;
+}
+@keyframes sd-rot {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* muzli tong */
+.sd-cr {
+  position: absolute;
+  animation: sd-rot 90s linear infinite;
+}
+.sd-ic {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  background: #e0f2fe;
+  transform: rotate(45deg);
+  animation: sd-ice ease-in-out infinite;
+}
+@keyframes sd-ice {
+  0%,
+  100% {
+    opacity: 0;
+    transform: rotate(45deg) scale(0.4);
+  }
+  50% {
+    opacity: 0.95;
+    transform: rotate(45deg) scale(1);
+  }
+}
+
+/* sahifa ustidagi qatlam — sarlavha va menyu (z-40), Dialog/Sheet (z-50) ostida */
+.sd-page {
+  position: fixed;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 30;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 7%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 7%, #000 90%, transparent 100%);
+}
+.sd-psn {
+  position: absolute;
+  top: -14px;
+  opacity: 0;
+  animation: sd-psA linear infinite;
+  will-change: transform, opacity;
+}
+.sd-psn.sd-b {
+  animation-name: sd-psB;
+}
+@keyframes sd-psA {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(18px, 50vh, 0) rotate(120deg);
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-6px, 100vh, 0) rotate(240deg);
+    opacity: 0;
+  }
+}
+@keyframes sd-psB {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(-18px, 50vh, 0) rotate(-120deg);
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(8px, 100vh, 0) rotate(-240deg);
+    opacity: 0;
+  }
+}
+.sd-psn-dot {
+  border-radius: 50%;
+  background: rgba(147, 197, 253, 0.75);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8);
+}
+.dark .sd-psn-dot {
+  background: rgba(226, 232, 240, 0.7);
+  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.35);
+}
+.sd-psn-flake {
+  stroke: var(--sd-flake, #93c5fd);
+}
+.dark .sd-psn-flake {
+  stroke: #e2e8f0;
+}
+.sd-prd {
+  position: absolute;
+  top: -24px;
+  width: 1px;
+  border-radius: 1px;
+  background: linear-gradient(180deg, rgba(100, 116, 139, 0), rgba(100, 116, 139, 0.38));
+  opacity: 0;
+  animation: sd-prain linear infinite;
+  will-change: transform, opacity;
+}
+.dark .sd-prd {
+  background: linear-gradient(180deg, rgba(203, 213, 225, 0), rgba(203, 213, 225, 0.32));
+}
+@keyframes sd-prain {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(8deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-130px, 100vh, 0) rotate(8deg);
+    opacity: 0;
+  }
+}
+
+/* chana (har 19 s), personajlar */
+.sd-fly {
+  position: absolute;
+  inset: 0;
+  animation: sd-fly 19s linear infinite;
+  will-change: transform;
+}
+.sd-fly.sd-p {
+  animation-name: sd-flyP;
+}
+@keyframes sd-fly {
+  0% {
+    transform: translate(-32%, 52px);
+  }
+  13% {
+    transform: translate(18%, 32px);
+  }
+  26% {
+    transform: translate(62%, 14px);
+  }
+  40% {
+    transform: translate(114%, 24px);
+  }
+  100% {
+    transform: translate(114%, 24px);
+  }
+}
+@keyframes sd-flyP {
+  0% {
+    transform: translate(-32%, 40px);
+  }
+  13% {
+    transform: translate(18%, 22px);
+  }
+  26% {
+    transform: translate(62%, 8px);
+  }
+  40% {
+    transform: translate(114%, 14px);
+  }
+  100% {
+    transform: translate(114%, 14px);
+  }
+}
+.sd-fly svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  animation: sd-bob 1.1s ease-in-out infinite;
+}
+@keyframes sd-bob {
+  50% {
+    transform: translateY(-3px);
+  }
+}
+.sd-bob {
+  animation: sd-bob 3.2s ease-in-out infinite;
+}
+.sd-wave {
+  animation: sd-wave 1.5s ease-in-out infinite alternate;
+}
+@keyframes sd-wave {
+  from {
+    transform: rotate(-16deg);
+  }
+  to {
+    transform: rotate(14deg);
+  }
+}
+.sd-glw {
+  animation: sd-glw 2.2s ease-in-out infinite;
+}
+@keyframes sd-glw {
+  50% {
+    opacity: 0.4;
+  }
+}
+.sd-hop {
+  animation: sd-hop 3.6s ease-in-out infinite;
+}
+@keyframes sd-hop {
+  0%,
+  68%,
+  100% {
+    transform: translateY(0);
+  }
+  76% {
+    transform: translateY(-7px);
+  }
+  84% {
+    transform: translateY(0);
+  }
+  90% {
+    transform: translateY(-2px);
+  }
+  95% {
+    transform: translateY(0);
+  }
+}
+.sd-bb {
+  position: absolute;
+  top: 0;
+  transform-origin: 50% 0;
+  animation: sd-sw ease-in-out infinite alternate;
+}
+@keyframes sd-sw {
+  from {
+    transform: rotate(-9deg);
+  }
+  to {
+    transform: rotate(9deg);
+  }
+}
+.sd-sg {
+  position: absolute;
+  top: 0;
+  padding-top: 15px;
+  transform-origin: 50% 0;
+  animation: sd-sw2 3.8s ease-in-out infinite alternate;
+}
+@keyframes sd-sw2 {
+  from {
+    transform: rotate(-2.5deg);
+  }
+  to {
+    transform: rotate(2.5deg);
+  }
+}
+.sd-sg > i {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: 16px;
+  background: rgba(253, 230, 138, 0.8);
+}
+/* taxtacha: `.dash-welcome span` qoidalari tegmasin — div/b ishlatiladi */
+.sd-sgp {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: normal;
+  letter-spacing: normal;
+  color: #7f1d1d;
+  background: linear-gradient(180deg, #fef3c7, #fde68a);
+  border: 1px solid #f59e0b;
+  border-radius: 7px;
+  padding: 4px 10px;
+  white-space: nowrap;
+  box-shadow: 0 0 16px rgba(253, 230, 138, 0.5);
+}
+.sd-sgp > b {
+  font: inherit;
+}
+.sd-fw {
+  position: absolute;
+  opacity: 0;
+  animation: sd-fw 7s ease-out infinite;
+}
+@keyframes sd-fw {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.15);
+  }
+  4% {
+    opacity: 1;
+  }
+  24% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+.sd-pk {
+  position: absolute;
+  animation: sd-peek 9s ease-in-out infinite;
+}
+@keyframes sd-peek {
+  0%,
+  8% {
+    transform: translateY(105%);
+  }
+  18%,
+  62% {
+    transform: translateY(0);
+  }
+  72%,
+  100% {
+    transform: translateY(105%);
+  }
+}
+.sd-pk .sd-wave {
+  animation-duration: 0.9s;
+}
+
+/* talaba panelidagi kengaytirilgan bezak */
+.sd-x {
+  position: absolute;
+  pointer-events: none;
+  transition: opacity 1.4s ease-in-out;
+}
+.sd-drp {
+  position: absolute;
+  width: 3px;
+  height: 4px;
+  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+  background: #93c5fd;
+  opacity: 0;
+  animation: sd-drip 5s ease-in infinite;
+}
+@keyframes sd-drip {
+  0%,
+  55% {
+    transform: translateY(0) scale(0.3);
+    opacity: 0;
+  }
+  70% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(34px) scale(1);
+    opacity: 0;
+  }
+}
+/* progress: konfet tayoqchasi chiziqlari (rang indigo qoladi) va chana */
+.sd-cane {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+/* chiziqlar bir plitka (26px) chapga kengroq qatlam — transform bilan suriladi */
+.sd-cane::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -26px;
+  right: 0;
+  background-image: repeating-linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.45) 0 4px,
+    rgba(255, 255, 255, 0) 4px 9px
+  );
+  background-size: 26px 26px;
+  animation: sd-cane 1.2s linear infinite;
+}
+@keyframes sd-cane {
+  to {
+    transform: translateX(26px);
+  }
+}
+.sd-sled {
+  animation: sd-bob 1s ease-in-out infinite;
+}
+.sd-puf {
+  position: absolute;
+  border-radius: 50%;
+  background: #dbeafe;
+  opacity: 0;
+  animation: sd-puf 1.6s ease-out infinite;
+}
+@keyframes sd-puf {
+  0% {
+    transform: translate(0, 0) scale(0.4);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(-22px, -6px) scale(1.4);
+    opacity: 0;
+  }
+}
+/* joriy bosqich — archa o'yinchog'i kabi yonadi */
+.sd-orn {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px rgba(251, 191, 36, 0.75),
+    0 0 12px 2px rgba(251, 191, 36, 0.45);
+  animation: sd-orn 2.4s ease-in-out infinite;
+}
+@keyframes sd-orn {
+  50% {
+    opacity: 0.35;
+  }
+}
+/* qorbola */
+.sd-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sd-blink 4.5s infinite;
+}
+@keyframes sd-blink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.1);
+  }
+}
+/* pastki menyu ustida yurib o'tuvchi Qorbobo: 26 s sikl, 15.6 s yurish */
+.sd-walk {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  animation: sd-walk 26s linear infinite;
+  will-change: transform;
+}
+.sd-walk.sd-slow {
+  animation-duration: 52s;
+}
+@keyframes sd-walk {
+  0% {
+    transform: translateX(calc(100vw + 10px));
+  }
+  60% {
+    transform: translateX(-60px);
+  }
+  100% {
+    transform: translateX(-60px);
+  }
+}
+.sd-walk svg {
+  animation: sd-bob 0.45s ease-in-out infinite;
+}
+.sd-leg {
+  animation: sd-leg 0.45s ease-in-out infinite alternate;
+}
+.sd-leg.sd-b {
+  animation-delay: -0.45s;
+}
+@keyframes sd-leg {
+  from {
+    transform: rotate(-22deg);
+  }
+  to {
+    transform: rotate(22deg);
+  }
+}
+/* qor qalpog'i — qorong'i rejimda kulrangroq */
+.sd-cap-fill {
+  fill: #ffffff;
+  stroke: #bfdbfe;
+}
+.dark .sd-cap-fill {
+  fill: #e2e8f0;
+  stroke: #94a3b8;
+}
+.sd-cap-line {
+  stroke: #e0f2fe;
+}
+.dark .sd-cap-line {
+  stroke: #f1f5f9;
+}
+.sd-cap-drop {
+  fill: #dbeafe;
+}
+.dark .sd-cap-drop {
+  fill: #cbd5e1;
+}
+/* «Kelish» uchqunlari */
+.sd-burst {
+  position: absolute;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 5;
+}
+.sd-bp {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  opacity: 0;
+  animation: sd-bp 1.3s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+@keyframes sd-bp {
+  0% {
+    transform: translate(-50%, -50%) scale(0.3);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(calc(-50% + var(--sd-dx)), calc(-50% + var(--sd-dy))) scale(1)
+      rotate(var(--sd-rot));
+    opacity: 0;
+  }
+}
+.sd-brv {
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  transform: translateX(-50%);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: normal;
+  color: #7f1d1d;
+  background: linear-gradient(180deg, #fef3c7, #fde68a);
+  border: 1px solid #f59e0b;
+  border-radius: 99px;
+  padding: 3px 10px;
+  white-space: nowrap;
+  opacity: 0;
+  animation: sd-brv 1.5s ease-out forwards;
+}
+@keyframes sd-brv {
+  0% {
+    transform: translate(-50%, 10px);
+    opacity: 0;
+  }
+  20% {
+    transform: translate(-50%, -14px);
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -34px);
+    opacity: 0;
+  }
+}
+
+/* animatsiya darajasi «O'chiq» — hammasi to'xtaydi */
+.sd-still,
+.sd-still *,
+.sd-still::before,
+.sd-still *::before {
+  animation-play-state: paused !important;
+}
+/* mo'ralovchi Qorbobo 0% kadrda ko'rinmaydi — to'xtaganda ko'rinib turgan holatda qoladi */
+.sd-still .sd-pk {
+  animation: none !important;
+}
+
+/* qulaylik: harakatni kamaytirish — qor, yomg'ir, chana, mushakbozlik, yurish ko'rinmaydi;
+   qolgan rasmlar qimirlamay turadi */
+@media (prefers-reduced-motion: reduce) {
+  .sd-sn,
+  .sd-rd,
+  .sd-rp,
+  .sd-psn,
+  .sd-prd,
+  .sd-ss,
+  .sd-flash,
+  .sd-fly,
+  .sd-fw,
+  .sd-walk,
+  .sd-sled,
+  .sd-drp,
+  .sd-puf,
+  .sd-bp {
+    display: none !important;
+  }
+  .sd-fx *,
+  .sd-page *,
+  .sd-x,
+  .sd-x *,
+  .sd-cane,
+  .sd-cane::before,
+  .sd-burst * {
+    animation: none !important;
+  }
+  .sd-layer,
+  .sd-x {
+    transition: none !important;
+  }
+}

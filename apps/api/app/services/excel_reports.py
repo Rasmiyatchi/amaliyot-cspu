@@ -416,13 +416,15 @@ class FacultyStat:
     name: str
     total: int = 0
     assigned: int = 0
+    #: 2-OTM (saytda amaliyot o'tmaydi) va biriktirilmagan — «biriktirilmagan»ga kirmaydi
+    exempt: int = 0
     supervisors: set[UUID] = field(default_factory=set)
     objects: set[Any] = field(default_factory=set)
     percents: list[float] = field(default_factory=list)
 
     @property
     def unassigned(self) -> int:
-        return max(0, self.total - self.assigned)
+        return max(0, self.total - self.assigned - self.exempt)
 
 
 async def faculty_stats(
@@ -431,8 +433,10 @@ async def faculty_stats(
     """Fakultet kesimi + JAMI.
 
     Jami talabalar — fakultetda o'qiyotgan ("studying") talabalar (hozirgi guruhi bo'yicha;
-    kurs filtri guruh kursiga qo'llanadi). Biriktirilgan — shulardan tanlangan davrda rahbarli
-    (bekor qilinmagan, arxivlanmagan) amaliyoti borlar. Rahbarlar / obyektlar soni — takrorsiz.
+    kurs filtri guruh kursiga qo'llanadi), 2-OTM ham shu jumladan. Biriktirilgan — shulardan
+    tanlangan davrda rahbarli (bekor qilinmagan, arxivlanmagan) amaliyoti borlar. 2-OTM —
+    biriktirilmagan 2-OTM talabalar (saytda amaliyot o'tmaydi): «biriktirilmagan»ga kirmaydi.
+    Rahbarlar / obyektlar soni — takrorsiz.
     O'rtacha davomat — talaba-amaliyot foizlarining oddiy o'rtachasi (dashboard bilan bir xil).
     """
     supervised = select(PracticeAssignment.student_id).where(
@@ -456,6 +460,9 @@ async def faculty_stats(
             Faculty.name,
             func.count(Student.id).label("total"),
             func.count(Student.id).filter(Student.id.in_(supervised)).label("assigned"),
+            func.count(Student.id)
+            .filter(Student.practice_exempt.is_(True), Student.id.not_in(supervised))
+            .label("exempt"),
         )
         .select_from(Faculty)
         .outerjoin(Direction, Direction.faculty_id == Faculty.id)
@@ -468,8 +475,10 @@ async def faculty_stats(
         stmt = stmt.where(Faculty.id == rf.faculty_id)
 
     stats: dict[UUID, FacultyStat] = {}
-    for fid, name, total, assigned in (await db.execute(stmt)).all():
-        stats[fid] = FacultyStat(name=name, total=total or 0, assigned=assigned or 0)
+    for fid, name, total, assigned, exempt in (await db.execute(stmt)).all():
+        stats[fid] = FacultyStat(
+            name=name, total=total or 0, assigned=assigned or 0, exempt=exempt or 0
+        )
 
     overall = FacultyStat(name="JAMI")
     for r in rows:
@@ -484,6 +493,7 @@ async def faculty_stats(
                 t.percents.append(r["percent"])
     overall.total = sum(s.total for s in stats.values())
     overall.assigned = sum(s.assigned for s in stats.values())
+    overall.exempt = sum(s.exempt for s in stats.values())
     return list(stats.values()), overall
 
 
@@ -802,6 +812,7 @@ async def faculty_stats_report(db: AsyncSession, rf: ResolvedFilters) -> Sheet:
             s.total,
             s.assigned,
             s.unassigned,
+            s.exempt,
             len(s.supervisors),
             len(s.objects),
             _mean(s.percents),
@@ -816,6 +827,7 @@ async def faculty_stats_report(db: AsyncSession, rf: ResolvedFilters) -> Sheet:
             Column("Jami talabalar", max_width=12),
             Column("Biriktirilgan", max_width=14),
             Column("Biriktirilmagan", max_width=16),
+            Column("2-OTM (saytda o'tmaydi)", max_width=14),
             Column("Rahbarlar soni", max_width=12),
             Column("Obyektlar soni", max_width=12),
             Column("O'rtacha davomat (%)", number_format="0.0%", max_width=14),
@@ -828,9 +840,10 @@ async def faculty_stats_report(db: AsyncSession, rf: ResolvedFilters) -> Sheet:
             1: "SUM",
             2: "SUM",
             3: "SUM",
-            4: len(overall.supervisors),
-            5: len(overall.objects),
-            6: _mean(overall.percents),
+            4: "SUM",
+            5: len(overall.supervisors),
+            6: len(overall.objects),
+            7: _mean(overall.percents),
         },
         cell_fill=_unassigned_fill,
     )

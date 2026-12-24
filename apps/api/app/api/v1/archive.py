@@ -8,7 +8,7 @@ RBAC:
 
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser
@@ -43,7 +43,7 @@ def _pdf_response(pdf_bytes: bytes, filename: str) -> Response:
     summary="Yig'ma jild ZIP (cover + kundalik + tahlillar + topshiriqlar + shartnoma)",
 )
 async def download_archive(
-    assignment_id: UUID, db: SessionDep, user: CurrentUser
+    assignment_id: UUID, request: Request, db: SessionDep, user: CurrentUser
 ) -> Response:
     from app.services import final_report as fr_svc
 
@@ -61,6 +61,19 @@ async def download_archive(
             )
 
     zip_bytes, filename = await svc.build_archive_zip(db, assignment_id)
+    if user.role != UserRole.STUDENT:
+        # Boshqa birovning yig'ma jildi (shaxsiy hujjatlar) — kim yuklab olgani jurnalga
+        from app.services import audit_log as audit_svc
+
+        await audit_svc.log_export(
+            db,
+            actor=user,
+            request=request,
+            entity_type="practice_assignment",
+            entity_id=assignment_id,
+            summary=f"Yig'ma jild yuklab olindi (ZIP): {filename}",
+            subjects=None,
+        )
     return Response(
         content=zip_bytes,
         media_type="application/zip",

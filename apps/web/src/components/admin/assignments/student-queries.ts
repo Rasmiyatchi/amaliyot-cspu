@@ -16,15 +16,24 @@ export function fetchStudentsPage(
   if (filters.group_id) qs.set("group_id", filters.group_id);
   if (filters.course !== undefined) qs.set("course", String(filters.course));
   if (filters.status) qs.set("status", filters.status);
+  if (filters.practice_exempt !== undefined)
+    qs.set("practice_exempt", String(filters.practice_exempt));
   if (filters.search) qs.set("search", filters.search);
   return api.get(`v1/students?${qs}`).json<Paginated<Student>>();
 }
 
 const GROUP_PAGE_SIZE = 100; // backend chegarasi; guruhda odatda 20–35 talaba
 
-/** Guruhdagi o'qiyotgan talabalar — guruh tanlanmaguncha so'rov yuborilmaydi. */
+/**
+ * Guruhdagi biriktiriladigan talabalar (o'qiyapti va 2-OTM emas) — guruh tanlanmaguncha
+ * so'rov yuborilmaydi.
+ */
 export function useGroupStudents(groupId: UUID | null) {
-  const filters: StudentFilters = { group_id: groupId ?? undefined, status: "studying" };
+  const filters: StudentFilters = {
+    group_id: groupId ?? undefined,
+    status: "studying",
+    practice_exempt: false,
+  };
   return useQuery({
     queryKey: studentKeys.list(filters, 1, GROUP_PAGE_SIZE),
     queryFn: () => fetchStudentsPage(filters, 1, GROUP_PAGE_SIZE),

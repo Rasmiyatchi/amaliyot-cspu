@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   CircleCheck,
   ClipboardList,
+  History,
   Loader2,
   NotebookPen,
   Pencil,
@@ -20,12 +21,15 @@ import { Trans, useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { AssignmentStatusBadge } from "@/components/admin/assignments/assignment-status-badge";
+import { AssignmentTaskDeadline } from "@/components/admin/assignments/assignment-task-deadline";
+import { AuditHistoryPanel } from "@/components/admin/audit/audit-history-panel";
 import { BulkEditDialog } from "@/components/admin/assignments/bulk-edit-dialog";
 import { formatWeekdays } from "@/components/admin/assignments/weekday-picker";
 import { FinalizeGradeDialog } from "@/components/admin/assignments/finalize-grade-dialog";
 import { GradePanel } from "@/components/admin/assignments/grade-panel";
 import { TaskGradeDialog } from "@/components/admin/assignments/task-grade-dialog";
 import { TasksAddDialog } from "@/components/admin/assignments/tasks-add-dialog";
+import { AssignmentGradingDeadline } from "@/components/admin/grading-deadline/assignment-grading-deadline";
 import { ArchiveCard } from "@/components/archive-card";
 import {
   JournalStatusBadge,
@@ -69,7 +73,7 @@ import { useReopenAssignment } from "@/lib/api/grading";
 import type { PracticeAssignment, Task, TaskCategory } from "@/lib/api/types";
 import { useAuthStore } from "@/stores/auth";
 
-type DetailTab = "tasks" | "journal" | "analyses" | "grade";
+type DetailTab = "tasks" | "journal" | "analyses" | "grade" | "history";
 
 type Props = {
   assignment: PracticeAssignment | null;
@@ -417,10 +421,25 @@ function AssignmentDetailBody({
                 <Award className="h-3.5 w-3.5" />
                 {t("assignmentsAssignmentDetailDialog.tabs.grade")}
               </TabsTrigger>
+              {/* Tarix (2026-12-23): talabaga tegishli audit yozuvlari — faqat Super Admin */}
+              {isSuperAdmin && (
+                <TabsTrigger value="history">
+                  <History className="h-3.5 w-3.5" />
+                  {t("adminAuditLog.history.title")}
+                </TabsTrigger>
+              )}
             </TabsList>
+
+            {isSuperAdmin && (
+              <TabsContent value="history">
+                <AuditHistoryPanel studentId={assignment.student_id} />
+              </TabsContent>
+            )}
 
             {/* BAHOLASH */}
             <TabsContent value="grade">
+              {/* Rahbar baholash muddati (2026-12-23): Super Admin talaba uchun uzaytiradi */}
+              <AssignmentGradingDeadline assignment={assignment} canEdit={isSuperAdmin} />
               <GradePanel
                 assignmentId={assignmentId}
                 readOnly={assignment.status === "cancelled"}
@@ -455,6 +474,12 @@ function AssignmentDetailBody({
 
               {tasks && tasks.length > 0 && (
                 <>
+                  {/* Deadline qulfi (2026-12-23): Super Admin talabaga yuklashni qayta ochadi */}
+                  <AssignmentTaskDeadline
+                    assignment={assignment}
+                    tasks={tasks}
+                    canEdit={isSuperAdmin}
+                  />
                   <div className="flex justify-end">
                     <Button
                       size="sm"

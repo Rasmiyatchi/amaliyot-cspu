@@ -1,16 +1,18 @@
 import { HTTPError } from "ky";
 import { CheckCircle2, Download, FileCheck2, FileText, Loader2, Search, XCircle } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { PreviousFilesList, ReturnReportButton } from "@/components/reports/report-actions";
+import { todayStr } from "@/components/attendance/attendance-date-utils";
 import { canReturnReport } from "@/components/reports/report-rules";
 import {
   ReportSemesterSwitch,
   type ReportSemesterView,
 } from "@/components/reports/report-semester-switch";
 import { FinalReportStatusBadge } from "@/components/supervisor/final-report-status-badge";
+import { GradingLockNotice } from "@/components/supervisor/grading-lock-notice";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -38,6 +40,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useAcademicYears } from "@/lib/api/academic";
+import { useMyAssignments } from "@/lib/api/assignments";
 import {
   useFinalReports,
   useReturnFinalReport,
@@ -48,6 +51,7 @@ import {
 } from "@/lib/api/final-reports";
 import type { UUID } from "@/lib/api/types";
 import { downloadAttachment } from "@/lib/api/uploads";
+import { supervisorLock, type SupervisorLock } from "@/lib/grading-lock";
 import { useAuthStore } from "@/stores/auth";
 
 const ALL_YEARS = "__all__";
@@ -180,6 +184,15 @@ function ReportsList({
   const [reviewing, setReviewing] = useState<FinalReport | null>(null);
   const role = useAuthStore((s) => s.user?.role);
   const returnReport = useReturnFinalReport();
+  // Rahbar baholash qulfi (2026-12-23): talaba kirishi cheklangan yoki muddat o'tgan —
+  // ko'rib chiqish va qaytarish yopiq (server ham rad etadi)
+  const { data: mine } = useMyAssignments({ academic_year_id: "all" });
+  const today = todayStr();
+  const lockByAssignment = useMemo(() => {
+    const map = new Map<string, SupervisorLock>();
+    for (const a of mine ?? []) map.set(a.id, supervisorLock(a, today));
+    return map;
+  }, [mine, today]);
 
   if (isPending) return <ListSkeleton count={3} />;
   if (error) {
@@ -205,7 +218,10 @@ function ReportsList({
   return (
     <>
       <div className="grid gap-3 md:grid-cols-2">
-        {data.map((r) => (
+        {data.map((r) => {
+          const lock = lockByAssignment.get(r.assignment_id);
+          const closed = role === "supervisor" && Boolean(lock?.locked);
+          return (
           <Card key={r.id} className="min-w-0">
             <CardHeader className="pb-3">
               <CardTitle className="flex items-start gap-3 text-base">
@@ -240,6 +256,9 @@ function ReportsList({
                 </div>
               )}
               <PreviousFilesList files={r.previous_files} />
+              {lock && role === "supervisor" && (lock.locked || lock.soon) && (
+                <GradingLockNotice lock={lock} className="text-xs" />
+              )}
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
@@ -250,12 +269,12 @@ function ReportsList({
                   <Download className="h-4 w-4" />
                   {t("common.download")}
                 </Button>
-                {(r.status === "submitted" || r.status === "rejected") && (
+                {!closed && (r.status === "submitted" || r.status === "rejected") && (
                   <Button size="sm" onClick={() => setReviewing(r)}>
                     {t("adminReports.review")}
                   </Button>
                 )}
-                {canReturnReport(r, role) && (
+                {!closed && canReturnReport(r, role) && (
                   <ReturnReportButton
                     isPending={returnReport.isPending}
                     onReturn={(reason) => returnReport.mutateAsync({ id: r.id, reason })}
@@ -264,7 +283,8 @@ function ReportsList({
               </div>
             </CardContent>
           </Card>
-        ))}
+          );
+        })}
       </div>
       {reviewing && (
         <ReviewDialog key={reviewing.id} report={reviewing} onClose={() => setReviewing(null)} />

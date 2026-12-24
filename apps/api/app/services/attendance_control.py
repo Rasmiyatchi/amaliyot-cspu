@@ -9,7 +9,7 @@ orqali (login va har bir so'rov 423). Avtomatik cheklov YO'Q. Cheklov "Kirish ch
 sahifasidan avvalgidek bekor qilinadi.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -26,6 +26,7 @@ from app.models.student import Student
 from app.models.user import User
 from app.services import access_restriction as restriction_svc
 from app.services import attendance_dashboard as dashboard_svc
+from app.services import excel_reports
 from app.services import system_settings as settings_svc
 
 DEFAULT_MESSAGE = (
@@ -58,6 +59,9 @@ async def _details(db: AsyncSession, assignment_ids: list[UUID]) -> dict[UUID, d
                 func.concat(
                     func.coalesce(User.last_name, ""), " ", func.coalesce(User.first_name, "")
                 ).label("student_full_name"),
+                User.last_name.label("student_last_name"),
+                User.first_name.label("student_first_name"),
+                User.middle_name.label("student_middle_name"),
                 PracticeType.name.label("practice_type_name"),
                 PracticeAssignment.start_date,
                 PracticeAssignment.end_date,
@@ -137,6 +141,64 @@ async def list_warnings(db: AsyncSession) -> dict[str, Any]:
             }
         )
     return {"enabled": True, "threshold": threshold, "items": items}
+
+
+#: Excel ustunlari (2026-12-23): ro'yxatni boshqa kanal (Telegram) orqali e'lon qilish uchun —
+#: F.I.Sh. to'liq (otasining ismi bilan), fakultet, yo'nalish, kurs, guruh. HEMIS ID va telefon
+#: yozilmaydi: fayl tarqatiladi.
+WARNINGS_XLSX_COLUMNS: tuple[excel_reports.Column, ...] = (
+    excel_reports.Column("Talaba (F.I.Sh.)", max_width=45),
+    excel_reports.Column("Fakultet", max_width=40),
+    excel_reports.Column("Yo'nalish", max_width=45),
+    excel_reports.Column("Kurs", max_width=6),
+    excel_reports.Column("Guruh", max_width=16),
+    excel_reports.Column("Amaliyot turi", max_width=35),
+    excel_reports.Column("Davomat", number_format="0%", max_width=10),
+    excel_reports.Column("Kelgan / kerakli kunlar", max_width=14),
+    excel_reports.Column("Kirish", max_width=14),
+)
+RESTRICTED_LABEL = "Cheklangan"
+NOT_RESTRICTED_LABEL = "Cheklanmagan"
+
+
+def warnings_sheet(data: dict[str, Any], *, day: date | None = None) -> excel_reports.Sheet:
+    """`list_warnings` natijasidan Excel varag'i — ekrandagi tartibda (eng past davomat birinchi).
+
+    Kirish cheklanganlar ham kiradi («Kirish» ustunida belgilanadi).
+    """
+    rows: list[list[Any]] = []
+    for w in data["items"]:
+        expected = w.get("expected_days")
+        rows.append(
+            [
+                excel_reports.full_name(
+                    w.get("student_last_name"),
+                    w.get("student_first_name"),
+                    w.get("student_middle_name"),
+                )
+                if (w.get("student_last_name") or w.get("student_first_name"))
+                else (w.get("student_full_name") or "").strip() or None,
+                w.get("faculty_name"),
+                w.get("direction_name"),
+                w.get("course"),
+                w.get("group_name"),
+                w.get("practice_type_name"),
+                w.get("percent"),
+                f"{w.get('green_days', 0)} / {expected}" if expected is not None else None,
+                RESTRICTED_LABEL if w.get("restricted") else NOT_RESTRICTED_LABEL,
+            ]
+        )
+    return excel_reports.Sheet(
+        title=f"Davomati {data['threshold']}% dan past talabalar",
+        sheet_name="Past davomat",
+        columns=list(WARNINGS_XLSX_COLUMNS),
+        rows=rows,
+        filters_summary=(
+            f"Faol amaliyotlar, bugungacha davomat {data['threshold']}% dan past · "
+            f"Jami: {len(rows)} ta talaba"
+        ),
+        report_date=day,
+    )
 
 
 async def confirm(

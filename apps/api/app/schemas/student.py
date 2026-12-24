@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
-from app.models.enums import DegreeType, EducationForm, Gender, StudentStatus
+from app.models.enums import AssignmentStatus, DegreeType, EducationForm, Gender, StudentStatus
 
 
 class StudentRead(BaseModel):
@@ -69,6 +69,8 @@ class StudentRead(BaseModel):
 
     # Status
     status: StudentStatus
+    #: 2-OTM — saytda amaliyot o'tmaydi (biriktirilmaydi, status o'zgarmaydi)
+    practice_exempt: bool = False
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -145,6 +147,61 @@ class StudentUpdate(BaseModel):
     education_form: EducationForm | None = None
     degree_type: DegreeType | None = None
     status: StudentStatus | None = None
+    practice_exempt: bool | None = None
+
+
+# ─── Status / 2-OTM: ko'rib chiqiladigan biriktirishlar (2026-12-24) ──────────
+
+
+class StaleAssignmentItem(BaseModel):
+    id: UUID
+    status: AssignmentStatus
+    practice_type_name: str
+    start_date: date
+    end_date: date
+
+
+class StaleAssignmentStudent(BaseModel):
+    """O'qimayotgan yoki 2-OTM, lekin hali tugamagan biriktirishi bor talaba."""
+
+    student_id: UUID
+    full_name: str
+    hemis_id: str | None
+    group_name: str | None
+    status: StudentStatus
+    practice_exempt: bool
+    assignments: list[StaleAssignmentItem]
+
+
+class StaleCancelRequest(BaseModel):
+    student_ids: list[UUID] = Field(..., min_length=1, max_length=2000)
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+class StaleCancelResult(BaseModel):
+    cancelled: int
+    students: int
+
+
+class PracticeExemptBulkRequest(BaseModel):
+    """2-OTM belgisini ommaviy qo'yish (`value=true`) yoki olib tashlash."""
+
+    value: bool
+    student_ids: list[UUID] = Field(default_factory=list, max_length=2000)
+    group_ids: list[UUID] = Field(default_factory=list, max_length=200)
+
+    @model_validator(mode="after")
+    def _need_scope(self) -> "PracticeExemptBulkRequest":
+        if not self.student_ids and not self.group_ids:
+            raise ValueError("Talaba yoki guruh tanlang")
+        return self
+
+
+class PracticeExemptBulkResult(BaseModel):
+    updated: int
+    student_ids: list[UUID]
+    #: Belgilanganlar ichida hali tugamagan biriktirishi borlar — admin ko'rib chiqadi
+    stale_students: int = 0
 
 
 # ─── Ommaviy qurilma uzish (TZ 08.10.2026, 4-bo'lim) ──────────

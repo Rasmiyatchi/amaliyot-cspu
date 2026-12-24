@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api } from "@/lib/api";
+import { api, downloadFile } from "@/lib/api";
 import type { ISODate, ISODateTime, UUID } from "@/lib/api/types";
 
 /** Davomat nazorati (2026-11-26) — faqat Super Admin. Kirish FAQAT tasdiqdan keyin cheklanadi. */
@@ -9,6 +9,7 @@ export type AttendanceWarning = {
   student_id: UUID;
   user_id: UUID;
   student_full_name: string;
+  student_middle_name?: string | null;
   student_hemis_id: string | null;
   group_name: string | null;
   course: number | null;
@@ -62,6 +63,15 @@ export function useAttendanceWarnings(options?: { enabled?: boolean }) {
     enabled: options?.enabled ?? true,
     staleTime: 60_000,
   });
+}
+
+/** Past davomatli talabalar ro'yxati — Excel (F.I.Sh. to'liq, fakultet, yo'nalish, guruh). */
+export function downloadAttendanceWarningsExcel(errorFallback: string): Promise<void> {
+  return downloadFile(
+    "/api/v1/attendance-control/warnings.xlsx",
+    "past_davomat.xlsx",
+    errorFallback,
+  );
 }
 
 export function useConfirmAttendanceWarnings() {

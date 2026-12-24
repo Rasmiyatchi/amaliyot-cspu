@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { assignmentKeys } from "@/lib/api/assignments";
 import { recordKeys } from "@/lib/api/records";
-import type { PracticeAssignment, UUID } from "@/lib/api/types";
+import type { ISODate, PracticeAssignment, UUID } from "@/lib/api/types";
 
 export type CriterionScore = {
   key: string;
@@ -16,6 +16,8 @@ export type CriterionScore = {
   score: number | null;
   /** Avtomatik mezonlar uchun tushuntirish, masalan "72% davomat" */
   detail: string | null;
+  /** Baholash muddati o'tgach baholanmagani uchun 0 qo'yilgan (2026-12-23) */
+  auto_zero?: boolean;
 };
 
 export type GradeBreakdown = {
@@ -32,6 +34,10 @@ export type GradeBreakdown = {
   final_grade: number | null;
   credit_earned: boolean;
   status: string;
+  /** Rahbar baholash qulfi (2026-12-23) — qulf faqat amaliyot rahbariga ta'sir qiladi */
+  grading_deadline?: ISODate | null;
+  grading_deadline_passed?: boolean;
+  student_restricted?: boolean;
 };
 
 export const gradingKeys = {
@@ -70,6 +76,26 @@ export function useFinalizeGrade(assignmentId: UUID) {
       qc.setQueryData(gradingKeys.breakdown(assignmentId), data);
       // Yakunlash status va final_grade'ni o'zgartiradi — ro'yxatlar va qaydnomalar eskiradi
       void qc.invalidateQueries({ queryKey: assignmentKeys.all });
+      void qc.invalidateQueries({ queryKey: recordKeys.all });
+    },
+  });
+}
+
+/**
+ * Super Admin: shu talaba uchun rahbar baholash muddatini uzaytirish (2026-12-23);
+ * `null` — sozlamadagi muddatga qaytarish.
+ */
+export function useSetGradingDeadline(assignmentId: UUID) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (deadline: ISODate | null) =>
+      api
+        .put(`v1/practice-assignments/${assignmentId}/grading-deadline`, { json: { deadline } })
+        .json<PracticeAssignment>(),
+    onSuccess: (updated) => {
+      qc.setQueryData(assignmentKeys.detail(updated.id), updated);
+      void qc.invalidateQueries({ queryKey: assignmentKeys.all });
+      void qc.invalidateQueries({ queryKey: gradingKeys.breakdown(assignmentId) });
       void qc.invalidateQueries({ queryKey: recordKeys.all });
     },
   });

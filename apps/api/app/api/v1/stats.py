@@ -13,6 +13,7 @@ from app.db.session import SessionDep
 from app.models.enums import OrganizationKind, Semester, UserRole
 from app.models.user import User
 from app.schemas.monitoring import SupervisorReminderRequest
+from app.services import audit_log as audit_svc
 from app.services import excel_reports
 from app.services import monitoring_stats as mon
 from app.services import stats as svc
@@ -161,15 +162,36 @@ async def monitoring_task_items(
     )
 
 
+async def _log_monitoring_export(
+    db: SessionDep, request: Request, user: User, title: str, rf: Any
+) -> None:
+    """Monitoring Excel'i (ism-familiya, telefonlar bilan) yuklab olinishi — audit jurnaliga."""
+    await audit_svc.log_export(
+        db,
+        actor=user,
+        request=request,
+        entity_type="monitoring",
+        summary=f"Monitoring yuklab olindi (Excel): {title}",
+        filters={
+            "academic_year_id": rf.year_id,
+            "semester": rf.semester,
+            "faculty_id": rf.faculty_id,
+            "course": rf.course,
+            "practice_type_id": rf.practice_type_id,
+        },
+    )
+
+
 @router.get("/monitoring/tasks/excel", summary="Monitoring: topshiriqlar ijrosi (Excel)")
 async def monitoring_tasks_excel(
-    db: SessionDep, user: RequireMonitoring, f: MonitoringQuery
+    request: Request, db: SessionDep, user: RequireMonitoring, f: MonitoringQuery
 ) -> Response:
     check_rate_limit(user.id)
     rf = await _monitoring_filters(db, user, f)
     data = await mon.tasks_overview(db, rf)
     sheets = mon.tasks_sheets(data, rf.summary)
     content = await asyncio.to_thread(excel_reports.build_workbook_multi, sheets)
+    await _log_monitoring_export(db, request, user, "Topshiriqlar ijrosi", rf)
     return _xlsx(content, "Topshiriqlar_ijrosi")
 
 
@@ -202,13 +224,14 @@ async def monitoring_supervisors(
 
 @router.get("/monitoring/supervisors/excel", summary="Monitoring: rahbarlar faolligi (Excel)")
 async def monitoring_supervisors_excel(
-    db: SessionDep, user: RequireMonitoring, f: MonitoringQuery
+    request: Request, db: SessionDep, user: RequireMonitoring, f: MonitoringQuery
 ) -> Response:
     check_rate_limit(user.id)
     rf = await _monitoring_filters(db, user, f)
     data, rows = await mon.supervisors_excel_data(db, rf)
     sheets = mon.supervisors_sheets(data, rows, rf.summary)
     content = await asyncio.to_thread(excel_reports.build_workbook_multi, sheets)
+    await _log_monitoring_export(db, request, user, "Rahbarlar faolligi", rf)
     return _xlsx(content, "Rahbarlar_faolligi")
 
 
@@ -267,11 +290,12 @@ async def monitoring_object_items(
 
 @router.get("/monitoring/objects/excel", summary="Monitoring: obyektlar holati (Excel)")
 async def monitoring_objects_excel(
-    db: SessionDep, user: RequireMonitoring, f: MonitoringQuery
+    request: Request, db: SessionDep, user: RequireMonitoring, f: MonitoringQuery
 ) -> Response:
     check_rate_limit(user.id)
     rf = await _monitoring_filters(db, user, f)
     data, rows = await mon.objects_excel_data(db, rf)
     sheets = mon.objects_sheets(data, rows, rf.summary)
     content = await asyncio.to_thread(excel_reports.build_workbook_multi, sheets)
+    await _log_monitoring_export(db, request, user, "Obyektlar holati", rf)
     return _xlsx(content, "Obyektlar_holati")

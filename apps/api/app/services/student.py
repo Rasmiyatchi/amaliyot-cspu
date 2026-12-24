@@ -16,6 +16,7 @@ from app.models.enums import AssignmentStatus, StudentStatus, UserRole
 from app.models.practice_assignment import PracticeAssignment
 from app.models.student import Student
 from app.models.user import User
+from app.services.student_eligibility import is_second_otm_group
 
 
 def has_contract_expr() -> Any:
@@ -99,6 +100,7 @@ def _student_base_select() -> Any:
             Student.education_form,
             Student.degree_type,
             Student.status,
+            Student.practice_exempt,
             Student.min_practice_minutes,
             Student.allow_desktop_binding,
             has_contract_expr().label("has_contract"),
@@ -134,6 +136,7 @@ async def list_students(
     has_device: bool | None = None,
     has_contract: bool | None = None,
     desktop_device: bool | None = None,
+    practice_exempt: bool | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     base = _student_base_select()
 
@@ -159,6 +162,8 @@ async def list_students(
             stmt = stmt.where(Group.academic_year_id == academic_year_id)
         if status_filter:
             stmt = stmt.where(Student.status == status_filter)
+        if practice_exempt is not None:
+            stmt = stmt.where(Student.practice_exempt.is_(practice_exempt))
         if has_device is not None:
             stmt = stmt.where(
                 User.device_id.is_not(None) if has_device else User.device_id.is_(None)
@@ -370,6 +375,8 @@ async def create_student(db: AsyncSession, data: BaseModel) -> dict[str, Any]:
         education_form=payload.get("education_form"),
         degree_type=payload.get("degree_type"),
         status=StudentStatus.STUDYING,
+        # 2-OTM guruhiga qo'shilgan talaba avtomatik belgilanadi (admin olib tashlay oladi)
+        practice_exempt=is_second_otm_group(group.name),
     )
     db.add(student)
     try:
@@ -411,6 +418,7 @@ async def update_student(db: AsyncSession, id_: UUID, data: BaseModel) -> dict[s
         "education_form",
         "degree_type",
         "status",
+        "practice_exempt",
     )
     group_changed = "group_id" in payload and payload["group_id"] != student.group_id
     for key in student_keys:

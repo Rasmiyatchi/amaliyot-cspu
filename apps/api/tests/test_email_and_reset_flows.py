@@ -575,7 +575,13 @@ class TestEntityAttachmentScope:
 
     @pytest.fixture
     def env(self, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-        env: dict[str, Any] = {"scope": [], "student": [], "saved": [], "deny": False}
+        env: dict[str, Any] = {
+            "scope": [],
+            "student": [],
+            "saved": [],
+            "deny": False,
+            "deadline": [],
+        }
 
         async def scope(db: Any, user: Any, assignment_id: Any) -> None:
             env["scope"].append(assignment_id)
@@ -597,6 +603,12 @@ class TestEntityAttachmentScope:
 
         monkeypatch.setattr(uploads_api, "assert_assignment_access", scope)
         monkeypatch.setattr(uploads_api, "_check_student_owns", student_owns)
+
+        # Topshiriq deadline qulfi (2026-12-23) — bu yerda faqat chaqirilganini tekshiramiz
+        async def deadline_open(db: Any, task_id: Any) -> None:
+            env["deadline"].append(task_id)
+
+        monkeypatch.setattr(uploads_api, "assert_task_submission_open", deadline_open)
         monkeypatch.setattr(uploads_svc, "save_file", save)
         monkeypatch.setattr(uploads_svc, "attach_to_entity", attach)
         monkeypatch.setattr(uploads_svc, "detach_from_entity", detach)
@@ -665,9 +677,10 @@ class TestEntityAttachmentScope:
         assert env["saved"] == ["del:a1"]
 
     def test_talaba_ozgarmagan(self, env: dict[str, Any]) -> None:
-        aid = uuid4()
+        aid, tid = uuid4(), uuid4()
         db = self._GetDb(SimpleNamespace(assignment_id=aid))
         asyncio.run(
-            uploads_api.upload_attachment("task", uuid4(), db, self._user(UserRole.STUDENT), "f")  # type: ignore[arg-type]
+            uploads_api.upload_attachment("task", tid, db, self._user(UserRole.STUDENT), "f")  # type: ignore[arg-type]
         )
         assert env["student"] == [aid] and env["scope"] == []
+        assert env["deadline"] == [tid]  # talaba topshirig'iga yozishda deadline tekshiriladi

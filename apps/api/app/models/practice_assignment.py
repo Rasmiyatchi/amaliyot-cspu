@@ -164,5 +164,18 @@ class PracticeAssignment(UUIDMixin, TimestampMixin, Base):
 
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    #: Super Admin uzaytirgan rahbar baholash muddati (2026-12-23); bo'sh — sozlamadan
+    #: (`services/grading_lock.py`)
+    grading_deadline_override: Mapped[date | None] = mapped_column(
+        Date, nullable=True, comment="Super Admin uzaytirgan baholash muddati (bo'sh — sozlamadan)"
+    )
+    #: Topshiriq deadline qulfi (2026-12-23): deadline o'tgach talaba yuklay olmaydi; Super Admin
+    #: shu sanagacha qayta ochadi (`services/task.py`). Bo'sh — uzaytirish yo'q
+    task_deadline_extension: Mapped[date | None] = mapped_column(
+        Date,
+        nullable=True,
+        comment="Super Admin: muddati o'tgan topshiriqlarni shu sanagacha yuklash mumkin",
+    )
+
     def __repr__(self) -> str:
         return f"<PracticeAssignment student={self.student_id} status={self.status}>"

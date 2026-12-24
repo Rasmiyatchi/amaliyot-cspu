@@ -3,7 +3,10 @@ import { useTranslation } from "react-i18next";
 
 import { ListPagination } from "@/components/admin/students/list-pagination";
 import { StudentAvatar } from "@/components/admin/students/student-avatar";
-import { StudentStatusBadge } from "@/components/admin/students/students-status-badge";
+import {
+  PracticeExemptBadge,
+  StudentStatusBadge,
+} from "@/components/admin/students/students-status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { TableSkeleton } from "@/components/ui/loading-skeletons";
@@ -177,6 +180,7 @@ export function StudentsTable({
                 <TableCell>
                   <div className="flex flex-wrap items-center gap-1">
                     <StudentStatusBadge status={s.status} />
+                    {s.practice_exempt && <PracticeExemptBadge />}
                     {s.has_contract && (
                       <Badge
                         variant="outline"

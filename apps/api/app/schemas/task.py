@@ -111,6 +111,11 @@ class TaskRead(BaseModel):
     #: "individual" | "common" | None — deadline qayerdan kelgani
     due_date_source: str | None = None
     is_overdue: bool = False
+    #: Deadline qulfi (2026-12-23): talaba shu kungacha yuklay oladi (Super Admin uzaytirgan
+    #: bo'lsa — kechroq sana); `submission_locked` — hozir yuklash yopiq
+    submission_open_until: date | None = None
+    submission_locked: bool = False
+    deadline_extended: bool = False
     notes: str | None = None
     submitted_at: datetime | None
     points_earned: int | None

@@ -1,8 +1,9 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { HTTPError } from "ky";
 import { Info, Loader2 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -13,6 +14,7 @@ import {
   type SearchableOption,
 } from "@/components/admin/academic/searchable-select";
 import { applyServerFieldErrors } from "@/components/admin/students/server-field-errors";
+import { StaleAssignmentsDialog } from "@/components/admin/students/stale-assignments-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,12 +44,13 @@ import {
 } from "@/components/ui/select";
 import { useAllDirections, useAllFaculties, useAllGroups } from "@/lib/api/academic";
 import {
+  staleAssignmentsQuery,
   useCreateStudent,
   useUpdateStudent,
   type StudentCreatePayload,
   type StudentUpdatePayload,
 } from "@/lib/api/students";
-import type { Student } from "@/lib/api/types";
+import type { Student, UUID } from "@/lib/api/types";
 
 type Props = {
   open: boolean;
@@ -145,6 +148,7 @@ const makeSchema = (t: TFunction, isEdit: boolean, initialPhone = "") => {
       }),
     status: z.enum([NONE, "studying", "graduated", "expelled", "academic_leave"]),
     is_graduating: z.boolean(),
+    practice_exempt: z.boolean(),
   });
 };
 
@@ -171,6 +175,7 @@ function toFormValues(student: Student | null | undefined): Values {
     enrollment_year: student?.enrollment_year ? String(student.enrollment_year) : "",
     status: student?.status ?? NONE,
     is_graduating: student?.is_graduating ?? false,
+    practice_exempt: student?.practice_exempt ?? false,
   };
 }
 
@@ -183,6 +188,10 @@ export function StudentFormDialog({ open, student, onClose }: Props) {
   const formId = useId();
   const create = useCreateStudent();
   const update = useUpdateStudent();
+  const qc = useQueryClient();
+  // Status «O'qiyapti»dan boshqaga o'tsa yoki 2-OTM qo'yilsa — tugamagan biriktirishlar
+  // avtomatik bekor qilinmaydi, admin ko'rib chiqadi (oyna forma yopilgach ham ochiq qoladi).
+  const [staleFor, setStaleFor] = useState<UUID[] | null>(null);
 
   const initialPhone = student?.phone ?? "";
   const schema = useMemo(
@@ -253,9 +262,19 @@ export function StudentFormDialog({ open, student, onClose }: Props) {
           ...common,
           hemis_id: v.hemis_id,
           status: orNull(v.status) ?? undefined,
+          practice_exempt: v.practice_exempt,
         };
-        await update.mutateAsync({ id: student.id, data });
+        const saved = await update.mutateAsync({ id: student.id, data });
         toast.success(t("studentsStudentFormDialog.updatedToast"));
+        const becameIneligible =
+          (saved.status !== "studying" && saved.status !== student.status) ||
+          (!!saved.practice_exempt && !student.practice_exempt);
+        if (becameIneligible) {
+          const stale = await qc
+            .fetchQuery({ ...staleAssignmentsQuery([saved.id]), staleTime: 0 })
+            .catch(() => []);
+          if (stale.length > 0) setStaleFor([saved.id]);
+        }
       } else {
         const payload: StudentCreatePayload = { ...common, hemis_id: v.hemis_id };
         const created = await create.mutateAsync(payload);
@@ -676,6 +695,32 @@ export function StudentFormDialog({ open, student, onClose }: Props) {
                 </FormItem>
               )}
             />
+            {isEdit && (
+              <FormField
+                control={form.control}
+                name="practice_exempt"
+                render={({ field }) => (
+                  <FormItem className="sm:col-span-2">
+                    <div className="flex items-center gap-2">
+                      <FormControl>
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 cursor-pointer accent-primary"
+                          checked={field.value}
+                          onChange={(e) => field.onChange(e.target.checked)}
+                          onBlur={field.onBlur}
+                          name={field.name}
+                        />
+                      </FormControl>
+                      <FormLabel className="cursor-pointer font-normal">
+                        {t("practiceExempt.checkbox")}
+                      </FormLabel>
+                    </div>
+                    <FormDescription>{t("practiceExempt.checkboxHint")}</FormDescription>
+                  </FormItem>
+                )}
+              />
+            )}
           </form>
         </Form>
 
@@ -689,6 +734,12 @@ export function StudentFormDialog({ open, student, onClose }: Props) {
           </Button>
         </DialogFooter>
       </DialogContent>
+      {/* Alohida (ichma-ich) dialog: forma yopilgach ham ochiq qoladi */}
+      <StaleAssignmentsDialog
+        open={staleFor !== null}
+        studentIds={staleFor ?? undefined}
+        onClose={() => setStaleFor(null)}
+      />
     </Dialog>
   );
 }

@@ -21,6 +21,8 @@ export type User = {
   is_profile_complete?: boolean;
   faculty_id?: string | null;
   permissions?: string[];
+  /** Talaba 2-OTM — amaliyot saytda o'tkazilmaydi (shartnoma online olinadi) */
+  practice_exempt?: boolean;
 };
 
 /** Super admin shu foydalanuvchi (yoki guruhi) uchun kirishni to'xtatgan — 423 javobdan. */

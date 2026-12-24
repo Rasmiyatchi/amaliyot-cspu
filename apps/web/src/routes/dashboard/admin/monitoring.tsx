@@ -37,8 +37,10 @@ import { ExcelReportCards } from "@/components/admin/monitoring/excel-report-car
 import { ObjectsStatusPanel } from "@/components/admin/monitoring/objects-status-panel";
 import { SupervisorsActivityPanel } from "@/components/admin/monitoring/supervisors-activity-panel";
 import { TasksExecutionPanel } from "@/components/admin/monitoring/tasks-execution-panel";
+import { OverdueTasksCard } from "@/components/overdue-tasks-card";
 import { useMonitoringFilters } from "@/components/admin/monitoring/use-monitoring-filters";
 import { StatCard } from "@/components/admin/stat-card";
+import { StaleAssignmentsAlert } from "@/components/admin/students/stale-assignments-alert";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -294,7 +296,11 @@ export function MonitoringPage() {
                     <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
                       <Trans
                         i18nKey="adminMonitoring.unassigned.body"
-                        values={{ total: stats?.students?.total ?? 0, count: unassigned }}
+                        // Jami emas — amaliyotga tegishlilar (o'qiyapti, 2-OTM emas)
+                        values={{
+                          total: stats?.students?.eligible ?? stats?.students?.total ?? 0,
+                          count: unassigned,
+                        }}
                         components={[
                           <b key="0" />,
                           <b key="1" className="text-amber-600 dark:text-amber-400" />,
@@ -323,7 +329,7 @@ export function MonitoringPage() {
                       variant="outline"
                       className="gap-1.5 border-amber-500/30 text-xs"
                     >
-                      <Link to="/admin/structure/students?has_assignment=false">
+                      <Link to="/admin/structure/students?has_assignment=false&status=studying&practice_exempt=false">
                         <span>{t("adminMonitoring.unassigned.viewList")}</span>
                         <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
@@ -333,6 +339,11 @@ export function MonitoringPage() {
               </div>
             </div>
           )}
+
+          <StaleAssignmentsAlert
+            count={stats?.students?.stale_assignments ?? 0}
+            canManage={can("practice")}
+          />
 
           {/* KPI */}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
@@ -593,10 +604,14 @@ export function MonitoringPage() {
         <TabsContent value="tasks" className="m-0 space-y-4">
           {/* Faqat tab ochilganda so'rov yuboriladi (TZ 2026-12-20 §2) */}
           {activeTab === "tasks" && (
-            <TasksExecutionPanel
-              state={monitoringFilters}
-              enabled={isSectionQueryEnabled(activeTab, "tasks")}
-            />
+            <>
+              <TasksExecutionPanel
+                state={monitoringFilters}
+                enabled={isSectionQueryEnabled(activeTab, "tasks")}
+              />
+              {/* Muddati o'tgan topshiriqlar — Biriktirishlar sahifasidan ko'chirildi (2026-12-23) */}
+              <OverdueTasksCard />
+            </>
           )}
         </TabsContent>
 

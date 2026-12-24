@@ -21,3 +21,17 @@ export function StudentStatusBadge({ status }: { status: StudentStatus }) {
   const { t } = useTranslation();
   return <Badge variant={STATUS_VARIANT[status]}>{t(STATUS_LABEL_KEY[status])}</Badge>;
 }
+
+/** 2-OTM: yo'nalish amaliyoti saytda o'tkazilmaydi — biriktirilmaydi, jami talabalarda sanaladi. */
+export function PracticeExemptBadge() {
+  const { t } = useTranslation();
+  return (
+    <Badge
+      variant="outline"
+      className="border-sky-500/40 text-sky-700 dark:text-sky-300"
+      title={t("practiceExempt.badgeTitle")}
+    >
+      {t("practiceExempt.badge")}
+    </Badge>
+  );
+}

@@ -14,6 +14,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CurrentUser, RequireAdmin
@@ -21,6 +22,7 @@ from app.core.config import settings
 from app.core.security import hash_password_async, verify_password_async
 from app.db.session import SessionDep
 from app.models.enums import UserRole
+from app.models.student import Student
 from app.models.user import User
 from app.schemas.auth import (
     ChangePasswordRequest,
@@ -36,6 +38,9 @@ from app.schemas.auth import (
     VerifyEmailCodeRequest,
 )
 from app.services import audit_log as audit
+from app.services.auth import (
+    _find_user_by_username as find_user_by_username,
+)
 from app.services.auth import (
     authenticate,
     enforce_device_binding,
@@ -77,6 +82,43 @@ def _clear_refresh_cookie(response: Response) -> None:
     response.delete_cookie(REFRESH_COOKIE, path=COOKIE_PATH)
 
 
+async def _failed_login_identity(db: SessionDep, typed: str) -> tuple[str, list[UUID]]:
+    """Muvaffaqiyatsiz kirishda jurnalga yoziladigan login va talaba (2026-12-23).
+
+    Mavjud login ochiq yoziladi (qo'llab-quvvatlash uchun) va talaba «Tarix»iga tushadi.
+    Topilmagan login niqoblanadi: u adashib login maydoniga yozilgan parol bo'lishi mumkin.
+    """
+    try:
+        await db.rollback()
+        known = await find_user_by_username(db, typed) if typed else None
+        if known is None:
+            return audit.mask_login(typed), []
+        return typed, await audit.resolve_subjects(db, "session", known.id)
+    except Exception:  # noqa: BLE001 — jurnal yozuvi login xatosini almashtirmasin
+        return audit.mask_login(typed), []
+
+
+async def _log_account(
+    db: SessionDep,
+    request: Request,
+    user: User,
+    action: str,
+    summary: str,
+    metadata: dict[str, Any] | None = None,
+) -> None:
+    await audit.log(
+        db,
+        actor=user,
+        action=action,
+        entity_type="account",
+        entity_id=user.id,
+        summary=summary,
+        metadata=metadata,
+        request=request,
+    )
+    await db.commit()
+
+
 @router.post("/login", response_model=TokenResponse, summary="Login")
 async def login(
     data: LoginRequest,
@@ -99,20 +141,22 @@ async def login(
         # limiti) yozilmaydi — brute-force paytida jurnalni to'ldirib yubormasin.
         if e.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
             raise
+        shown, subjects = await _failed_login_identity(db, data.username.strip()[:64])
         await audit.log_committed(
             db,
             actor=None,
             action="login_failed",
             entity_type="session",
             entity_id=None,
-            summary=f"Kirish muvaffaqiyatsiz: {data.username.strip()[:64]} — {e.detail}",
+            summary=f"Kirish muvaffaqiyatsiz: {shown} — {e.detail}",
             metadata={
-                "username": data.username.strip()[:64],
+                "username": shown,
                 "reason": str(e.detail),
                 "status": e.status_code,
                 "device_id": (data.device_id or "")[:16] or None,
             },
             request=request,
+            subjects=subjects,
         )
         raise
     await audit.log(
@@ -235,6 +279,11 @@ async def _me_response(db: SessionDep, user: User) -> UserMeResponse:
     out.must_change_password = await must_change_password_now(db, user)
     out.is_email_verified = bool(user.is_email_verified)
     out.is_profile_complete = bool(user.is_profile_complete)
+    if user.role == UserRole.STUDENT:
+        exempt = (
+            await db.execute(select(Student.practice_exempt).where(Student.user_id == user.id))
+        ).scalar_one_or_none()
+        out.practice_exempt = bool(exempt)
     if user.avatar_url:
         out.avatar_url = user.avatar_url.replace("\\", "/")
     return out
@@ -251,7 +300,7 @@ async def me(db: SessionDep, user: CurrentUser) -> UserMeResponse:
     summary="O'z profilini tahrirlash (ism, email, telefon)",
 )
 async def update_me(
-    data: ProfileUpdateRequest, db: SessionDep, user: CurrentUser
+    data: ProfileUpdateRequest, request: Request, db: SessionDep, user: CurrentUser
 ) -> UserMeResponse:
     payload = data.model_dump(exclude_unset=True)
     if user.role == UserRole.STUDENT:
@@ -278,6 +327,7 @@ async def update_me(
             user.email_verified_at = None
         payload["email"] = new_email
 
+    before = {key: getattr(user, key, None) for key in payload}
     for key, value in payload.items():
         setattr(user, key, value)
     try:
@@ -286,6 +336,12 @@ async def update_me(
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Email allaqachon band") from e
     await db.refresh(user)
+    changes = audit.diff(before, {key: getattr(user, key, None) for key in payload})
+    if changes:
+        await _log_account(
+            db, request, user, "update", f"Profilini tahrirladi: {user.username}",
+            {"changes": changes},
+        )
     return await _me_response(db, user)
 
 
@@ -296,6 +352,7 @@ async def update_me(
 )
 async def change_my_password(
     data: ChangePasswordRequest,
+    request: Request,
     db: SessionDep,
     user: CurrentUser,
     rt: Annotated[str | None, Cookie()] = None,
@@ -312,6 +369,9 @@ async def change_my_password(
     # Boshqa qurilma/brauzerlardagi sessiyalar yopiladi; joriy brauzer saqlanadi
     await revoke_all_refresh_tokens(db, user.id, keep_token=rt)
     await db.commit()
+    await _log_account(
+        db, request, user, "password_change", f"Parolini o'zgartirdi: {user.username}"
+    )
 
 
 @router.post(
@@ -321,6 +381,7 @@ async def change_my_password(
 )
 async def force_change_my_password(
     data: ForceChangePasswordRequest,
+    request: Request,
     db: SessionDep,
     user: CurrentUser,
     rt: Annotated[str | None, Cookie()] = None,
@@ -339,6 +400,14 @@ async def force_change_my_password(
     user.password_reset_required = False
     await revoke_all_refresh_tokens(db, user.id, keep_token=rt)
     await db.commit()
+    await _log_account(
+        db,
+        request,
+        user,
+        "password_change",
+        f"Majburiy parol almashtirildi: {user.username}",
+        {"forced": True},
+    )
 
 
 @router.post(
@@ -405,4 +474,18 @@ async def forgot_password(
     db: SessionDep,
     request: Request,
 ) -> dict[str, str]:
-    return await request_password_reset(db, data.username, request)
+    result = await request_password_reset(db, data.username, request)
+    known = await find_user_by_username(db, data.username.strip())
+    if known is not None:
+        await audit.log(
+            db,
+            actor=None,
+            action="password_reset_request",
+            entity_type="account",
+            entity_id=known.id,
+            summary=f"Vaqtinchalik parol emailga yuborildi: {known.username}",
+            metadata={"masked_email": result.get("masked_email")},
+            request=request,
+        )
+        await db.commit()
+    return result

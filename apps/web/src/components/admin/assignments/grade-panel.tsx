@@ -13,6 +13,8 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { FinalizeGradeDialog } from "@/components/admin/assignments/finalize-grade-dialog";
+import { formatTashkentDate, todayStr } from "@/components/attendance/attendance-date-utils";
+import { GradingLockNotice } from "@/components/supervisor/grading-lock-notice";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,15 +34,22 @@ import {
 } from "@/lib/api/grading";
 import type { UUID } from "@/lib/api/types";
 import { downloadAttachment } from "@/lib/api/uploads";
+import { supervisorLock } from "@/lib/grading-lock";
+import { dateLocale } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 type Props = {
   assignmentId: UUID;
   /** Yakunlangan amaliyotni qayta baholashni bloklaydi */
   readOnly?: boolean;
+  /**
+   * Amaliyot rahbari ko'rinishi (2026-12-23): talabaning kirishi cheklangan yoki baholash
+   * muddati o'tgan bo'lsa — faqat ko'rish (server ham rad etadi). Admin ko'rinishida — izoh.
+   */
+  supervisorView?: boolean;
 };
 
-export function GradePanel({ assignmentId, readOnly = false }: Props) {
+export function GradePanel({ assignmentId, readOnly = false, supervisorView = false }: Props) {
   const { t } = useTranslation();
   const { data, isPending, error } = useGradeBreakdown(assignmentId);
   const { data: finalReport } = useFinalReportForAssignment(assignmentId);
@@ -63,10 +72,22 @@ export function GradePanel({ assignmentId, readOnly = false }: Props) {
   if (!data) return null;
 
   const finalized = data.status === "completed" && data.final_grade !== null;
-  const locked = readOnly || finalized;
+  const lock = supervisorLock(data, todayStr());
+  const gradingClosed = supervisorView && lock.locked;
+  const locked = readOnly || finalized || gradingClosed;
+  const canAct = !readOnly && !gradingClosed;
 
   return (
     <div className="space-y-3">
+      {supervisorView ? (
+        <GradingLockNotice lock={lock} />
+      ) : (
+        <AdminLockInfo
+          deadline={data.grading_deadline ?? null}
+          passed={Boolean(data.grading_deadline_passed) || (lock.daysLeft ?? 0) < 0}
+          restricted={Boolean(data.student_restricted)}
+        />
+      )}
       <div className="space-y-2">
         {data.criteria.map((c) => (
           <CriterionRow
@@ -78,7 +99,7 @@ export function GradePanel({ assignmentId, readOnly = false }: Props) {
         ))}
       </div>
 
-      {finalReport && <FinalReportBlock report={finalReport} canReview={!readOnly} />}
+      {finalReport && <FinalReportBlock report={finalReport} canReview={canAct} />}
 
       {/* Jami */}
       <div className="rounded-lg border border-border bg-muted/40 p-3">
@@ -129,7 +150,7 @@ export function GradePanel({ assignmentId, readOnly = false }: Props) {
           </AlertDescription>
         </Alert>
       ) : (
-        !readOnly && (
+        canAct && (
           <div className="flex flex-wrap items-center justify-between gap-2">
             {!data.complete && (
               <p className="text-xs text-muted-foreground">
@@ -152,6 +173,29 @@ export function GradePanel({ assignmentId, readOnly = false }: Props) {
         open={finalizeOpen}
         onClose={() => setFinalizeOpen(false)}
       />
+    </div>
+  );
+}
+
+/** Admin ko'rinishi: rahbar uchun muddat va cheklov holati (admin o'zi baholay oladi). */
+function AdminLockInfo({
+  deadline,
+  passed,
+  restricted,
+}: {
+  deadline: string | null;
+  passed: boolean;
+  restricted: boolean;
+}) {
+  const { t } = useTranslation();
+  // Muddat sanasining o'zi tafsilot oynasida (AssignmentGradingDeadline) ko'rsatiladi;
+  // bu yerda faqat qulf izohi: cheklangan talaba yoki muddati o'tgan (baholanmagan — 0).
+  if (!(deadline && passed) && !restricted) return null;
+  const date = deadline ? formatTashkentDate(deadline, dateLocale()) : "";
+  return (
+    <div className="space-y-1 rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+      {restricted && <p className="text-destructive">{t("gradingLock.adminInfoRestricted")}</p>}
+      {deadline && passed && <p>{t("gradingLock.adminInfoPassed", { date })}</p>}
     </div>
   );
 }
@@ -311,10 +355,12 @@ function CriterionRow({
             <Badge variant="outline">{t("assignmentsGradePanel.manualBadge")}</Badge>
           )}
         </div>
-        {criterion.detail && (
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {criterion.detail}
-          </p>
+        {criterion.auto_zero ? (
+          <p className="mt-0.5 text-xs text-destructive">{t("gradingLock.autoZero")}</p>
+        ) : (
+          criterion.detail && (
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">{criterion.detail}</p>
+          )
         )}
       </div>
 

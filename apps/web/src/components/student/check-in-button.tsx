@@ -25,6 +25,7 @@ import {
   formatPracticeMinutes,
 } from "@/components/attendance/practice-duration";
 import { describeRequestError, requestErrorKind } from "@/components/attendance/request-error";
+import { emitSeasonalEvent } from "@/components/seasonal/events";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -324,6 +325,7 @@ export function CheckInButton({ assignmentId, today, locationOptional = false }:
     try {
       if (kind === "in") {
         await checkIn.mutateAsync({ assignmentId, data });
+        emitSeasonalEvent("checkin"); // mavsumiy bezak uchqunlari (faqat ko'rinish, xato bermaydi)
         void requestPersistentStorage();
       } else await checkOut.mutateAsync({ assignmentId, data });
       // Joylashuvsiz qabul qilindi — demak bu amaliyot uchun shart emas, xato panelini yopamiz

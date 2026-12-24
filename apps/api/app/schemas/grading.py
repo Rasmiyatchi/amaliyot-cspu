@@ -1,5 +1,7 @@
 """Baholash (grade breakdown) schemalari."""
 
+from datetime import date
+
 from pydantic import BaseModel, Field
 
 
@@ -14,6 +16,8 @@ class CriterionScore(BaseModel):
     score: int | None = None
     #: Avtomatik mezonlar uchun tushuntirish, masalan "72% davomat"
     detail: str | None = None
+    #: Baholash muddati o'tgach baholanmagani uchun 0 qo'yilgan (2026-12-23)
+    auto_zero: bool = False
 
 
 class GradeBreakdown(BaseModel):
@@ -31,6 +35,11 @@ class GradeBreakdown(BaseModel):
     final_grade: int | None = None
     credit_earned: bool
     status: str
+    #: Rahbar baholash qulfi (2026-12-23): muddat (sozlama o'chiq — None), o'tganmi va
+    #: talabaning kirishi cheklanganmi. Qulf faqat amaliyot rahbariga ta'sir qiladi.
+    grading_deadline: date | None = None
+    grading_deadline_passed: bool = False
+    student_restricted: bool = False
 
 
 class CriterionScoreRequest(BaseModel):

@@ -249,13 +249,13 @@ async def test_fakultet_statistikasi(db: AsyncSession) -> None:
     sheet = await svc.faculty_stats_report(db, _rf(env))
     # Jami: 8 ta o'qiyotgan (haydalgan kirmaydi); biriktirilgan — rahbarli amaliyoti borlar
     # (a1, a3, a8); obyektlar — maktab + hudud; davomat — (80 + 50) / 2
-    assert sheet.rows == [[env["fac"].name, 8, 3, 5, 1, 2, 65.0]]
+    assert sheet.rows == [[env["fac"].name, 8, 3, 5, 0, 1, 2, 65.0]]
     ws = _ws(sheet)
     assert ws["E6"].fill.start_color.rgb.endswith(svc.YELLOW_FILL)
     assert ws["B7"].value == "JAMI" and ws["C7"].value == "=SUM(C6:C6)"
 
     course3 = await svc.faculty_stats_report(db, _rf(env, course=3))
-    assert course3.rows == [[env["fac"].name, 7, 2, 5, 1, 2, 80.0]]
+    assert course3.rows == [[env["fac"].name, 7, 2, 5, 0, 1, 2, 80.0]]
 
 
 async def test_filtrlar_sarlavhasi_va_faol_yil(db: AsyncSession) -> None:

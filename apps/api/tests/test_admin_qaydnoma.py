@@ -13,6 +13,7 @@ import re
 from datetime import date
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -347,6 +348,9 @@ class TestEndpoints:
         monkeypatch.setattr(records, "list_records", list_records)
         monkeypatch.setattr(records, "admin_qaydnoma_context", context)
         monkeypatch.setattr(pdf_svc, "render_records_pdf", render)
+        # Yuklab olish audit jurnaliga yoziladi (2026-12-23) — bu yerda baza yo'q
+        env["audit"] = AsyncMock()
+        monkeypatch.setattr(records_api.audit_svc, "log_export", env["audit"])
         env["rows"] = rows
         return env
 
@@ -375,7 +379,12 @@ class TestEndpoints:
         year = uuid4()
         user = self._user(UserRole.ADMIN)
         resp = asyncio.run(
-            records_api.baholash_qaydnomasi(db=None, current_user=user, **self._filters(year))  # type: ignore[arg-type]
+            records_api.baholash_qaydnomasi(
+                request=None,  # type: ignore[arg-type]
+                db=None,  # type: ignore[arg-type]
+                current_user=user,
+                **self._filters(year),
+            )
         )
         assert resp.body == b"%PDF-1.7"
         assert 'filename="baholash_qaydnomasi.pdf"' in resp.headers["content-disposition"]
@@ -383,11 +392,17 @@ class TestEndpoints:
         assert env["list_kw"]["faculty_id"] == user.faculty_id
         assert env["ctx_kw"] == {"rows": env["rows"], "academic_year_id": year}
         assert env["rendered"]["head_of_practice_name"] == "Sh.U.Narmataliyev"
+        assert env["audit"].await_args.kwargs["rows"] == len(env["rows"])
 
     def test_excel_yangi_kontekst_bilan(self, env: dict[str, Any]) -> None:
         user = self._user(UserRole.SUPER_ADMIN)
         resp = asyncio.run(
-            records_api.export_xlsx(db=None, current_user=user, **self._filters(None))  # type: ignore[arg-type]
+            records_api.export_xlsx(
+                request=None,  # type: ignore[arg-type]
+                db=None,  # type: ignore[arg-type]
+                current_user=user,
+                **self._filters(None),
+            )
         )
         assert env["list_kw"]["faculty_id"] is None  # super admin — barcha fakultetlar
         assert env["ctx_kw"] == {"rows": env["rows"], "academic_year_id": None}

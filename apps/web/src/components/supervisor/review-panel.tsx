@@ -19,8 +19,9 @@ import {
   TaskCategoryBadge,
   TaskTypeLabel,
 } from "@/components/admin/tasks/task-type-badge";
-import { formatTashkentDate } from "@/components/attendance/attendance-date-utils";
+import { formatTashkentDate, todayStr } from "@/components/attendance/attendance-date-utils";
 import { AttachmentsSection } from "@/components/attachments-section";
+import { GradingLockNotice } from "@/components/supervisor/grading-lock-notice";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,9 +53,15 @@ import {
   useRejectTask,
 } from "@/lib/api/tasks";
 import type { JournalEntry, JournalStatus, LessonAnalysis, Task, UUID } from "@/lib/api/types";
+import { supervisorLock, type GradingLockInfo, type SupervisorLock } from "@/lib/grading-lock";
 
 type Props = {
   assignmentId: UUID;
+  /**
+   * Rahbar baholash qulfi (2026-12-23) — biriktirishning muddat/cheklov maydonlari. Qulf bo'lsa
+   * ishlar faqat ko'riladi: tasdiqlash va rad etish tugmalari chiqmaydi (server ham rad etadi).
+   */
+  lockInfo?: GradingLockInfo | null;
 };
 
 /** Backend `TaskRejectRequest` / `JournalRejectRequest`: 3..2000 belgi. */
@@ -141,8 +148,9 @@ function TabCount({ total, pending }: { total: number | undefined; pending: numb
   );
 }
 
-export function SupervisorReviewPanel({ assignmentId }: Props) {
+export function SupervisorReviewPanel({ assignmentId, lockInfo }: Props) {
   const { t } = useTranslation();
+  const lock = supervisorLock(lockInfo, todayStr());
   const tasksQuery = useAssignmentTasks(assignmentId);
   const journalQuery = useJournal(assignmentId);
   const analysesQuery = useLessonAnalyses(assignmentId);
@@ -180,7 +188,8 @@ export function SupervisorReviewPanel({ assignmentId }: Props) {
             )}
           </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
+          <GradingLockNotice lock={lock} />
           <Tabs defaultValue="tasks">
             <TabsList>
               <TabsTrigger value="tasks" className="gap-1">
@@ -302,6 +311,7 @@ export function SupervisorReviewPanel({ assignmentId }: Props) {
         <TaskReviewDialog
           key={selectedTask.id}
           task={selectedTask}
+          lock={lock}
           onClose={() => setSelectedTask(null)}
         />
       )}
@@ -309,6 +319,7 @@ export function SupervisorReviewPanel({ assignmentId }: Props) {
         <JournalReviewDialog
           key={selectedJournal.id}
           entry={selectedJournal}
+          lock={lock}
           onClose={() => setSelectedJournal(null)}
         />
       )}
@@ -316,6 +327,7 @@ export function SupervisorReviewPanel({ assignmentId }: Props) {
         <AnalysisReviewDialog
           key={selectedAnalysis.id}
           analysis={selectedAnalysis}
+          lock={lock}
           onClose={() => setSelectedAnalysis(null)}
         />
       )}
@@ -358,7 +370,15 @@ function RejectReasonField({
 
 // ─── Task review ────────────────────────────────────────
 
-function TaskReviewDialog({ task, onClose }: { task: Task; onClose: () => void }) {
+function TaskReviewDialog({
+  task,
+  lock,
+  onClose,
+}: {
+  task: Task;
+  lock: SupervisorLock;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const pointsId = useId();
   // Avval qo'yilgan ball bo'lsa (masalan, rad etilib qayta yuborilgan) — oldindan to'ldiriladi
@@ -368,7 +388,7 @@ function TaskReviewDialog({ task, onClose }: { task: Task; onClose: () => void }
   const reject = useRejectTask();
 
   const busy = approve.isPending || reject.isPending;
-  const reviewable = task.status === "submitted" || task.status === "rejected";
+  const reviewable = !lock.locked && (task.status === "submitted" || task.status === "rejected");
   // Ma'naviy topshiriqlar balli ixtiyoriy (bo'sh bo'lsa shablon bali hisoblanadi);
   // qolganlarida backend ballsiz tasdiqni 400 bilan rad etadi.
   const pointsRequired = task.template_category !== "spiritual";
@@ -472,6 +492,8 @@ function TaskReviewDialog({ task, onClose }: { task: Task; onClose: () => void }
           </Alert>
         )}
 
+        {lock.locked && <GradingLockNotice lock={lock} />}
+
         {reviewable && (
           <>
             <Separator />
@@ -505,6 +527,12 @@ function TaskReviewDialog({ task, onClose }: { task: Task; onClose: () => void }
                 </p>
               </div>
               <RejectReasonField value={reason} onChange={setReason} disabled={busy} />
+              {/* Deadline qulfi (2026-12-23): muddat o'tgan — rad etilsa talaba qayta yuklay olmaydi */}
+              {task.submission_locked && (
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  {t("taskDeadlineLock.rejectWarning")}
+                </p>
+              )}
             </div>
           </>
         )}
@@ -548,9 +576,11 @@ function TaskReviewDialog({ task, onClose }: { task: Task; onClose: () => void }
 
 function JournalReviewDialog({
   entry,
+  lock,
   onClose,
 }: {
   entry: JournalEntry;
+  lock: SupervisorLock;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -622,7 +652,9 @@ function JournalReviewDialog({
           </Alert>
         )}
 
-        {entry.status === "submitted" && (
+        {lock.locked && <GradingLockNotice lock={lock} />}
+
+        {entry.status === "submitted" && !lock.locked && (
           <>
             <Separator />
             <RejectReasonField value={reason} onChange={setReason} disabled={busy} />
@@ -633,7 +665,7 @@ function JournalReviewDialog({
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             {t("common.close")}
           </Button>
-          {entry.status === "submitted" && (
+          {entry.status === "submitted" && !lock.locked && (
             <>
               <Button variant="destructive" onClick={handleReject} disabled={busy || !reasonValid}>
                 {reject.isPending ? (
@@ -663,9 +695,11 @@ function JournalReviewDialog({
 
 function AnalysisReviewDialog({
   analysis,
+  lock,
   onClose,
 }: {
   analysis: LessonAnalysis;
+  lock: SupervisorLock;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -741,7 +775,9 @@ function AnalysisReviewDialog({
           </Alert>
         )}
 
-        {analysis.status === "submitted" && (
+        {lock.locked && <GradingLockNotice lock={lock} />}
+
+        {analysis.status === "submitted" && !lock.locked && (
           <>
             <Separator />
             <RejectReasonField value={reason} onChange={setReason} disabled={busy} />
@@ -752,7 +788,7 @@ function AnalysisReviewDialog({
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             {t("common.close")}
           </Button>
-          {analysis.status === "submitted" && (
+          {analysis.status === "submitted" && !lock.locked && (
             <>
               <Button variant="destructive" onClick={handleReject} disabled={busy || !reasonValid}>
                 {reject.isPending ? (

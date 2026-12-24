@@ -1,5 +1,7 @@
 """FastAPI application entry point."""
 
+import asyncio
+import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -19,13 +21,38 @@ from app.core.maintenance import MaintenanceMiddleware
 from app.db.seed import run_seeds
 from app.services.access_restriction import AccessRestrictedError
 
+#: Kirish yozuvlarini tozalash: ishga tushgandan 5 daqiqa o'tib, keyin har kuni
+RETENTION_START_DELAY_S = 300
+RETENTION_INTERVAL_S = 24 * 3600
+
+
+async def _login_retention_loop() -> None:
+    """Audit jurnalidagi 12 oydan eski kirish yozuvlarini har kuni tozalaydi (2026-12-23)."""
+    from app.db.session import SessionLocal
+    from app.services import audit_log
+
+    await asyncio.sleep(RETENTION_START_DELAY_S)
+    while True:
+        try:
+            async with SessionLocal() as db:
+                deleted = await audit_log.purge_expired_logins(db)
+            if deleted:
+                logger.info(f"Audit: 12 oydan eski {deleted} ta kirish yozuvi tozalandi")
+        except Exception:
+            logger.exception("Audit: kirish yozuvlarini tozalashda xato")
+        await asyncio.sleep(RETENTION_INTERVAL_S)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_logging()
     logger.info(f"🚀 {settings.APP_NAME} v{__version__} starting in {settings.APP_ENV}")
     await run_seeds()
+    retention = asyncio.create_task(_login_retention_loop())
     yield
+    retention.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await retention
     logger.info("👋 Shutting down")
 
 

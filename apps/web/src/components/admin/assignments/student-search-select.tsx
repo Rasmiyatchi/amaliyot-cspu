@@ -48,9 +48,11 @@ export function StudentSearchSelect({
   const courses = allowedCourses.length > 0 ? allowedCourses : [undefined];
   const { students, total, fetching } = useQueries({
     queries: courses.map((course) => {
+      // 2-OTM talabalar saytda amaliyot o'tmaydi — biriktirish ro'yxatida chiqmaydi
       const filters: StudentFilters = {
         course,
         status: "studying",
+        practice_exempt: false,
         search: debouncedSearch || undefined,
       };
       return {

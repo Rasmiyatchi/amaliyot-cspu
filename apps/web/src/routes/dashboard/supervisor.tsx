@@ -1,5 +1,6 @@
 import {
   CalendarCheck,
+  CalendarClock,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -23,8 +24,11 @@ import { StatCard } from "@/components/admin/stat-card";
 import {
   formatTashkentDate,
   formatTashkentTime,
+  todayStr,
 } from "@/components/attendance/attendance-date-utils";
 import { OverdueTasksCard } from "@/components/overdue-tasks-card";
+import { SeasonalBanner, SeasonalPageLayer } from "@/components/seasonal/SeasonalBanner";
+import { useSeasonalDecor } from "@/components/seasonal/useSeasonalDecor";
 import { SupervisorReviewPanel } from "@/components/supervisor/review-panel";
 import { StudentPicker } from "@/components/supervisor/student-picker";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -46,6 +50,8 @@ import { useMyAssignments } from "@/lib/api/assignments";
 import { useSupervisorStats } from "@/lib/api/stats";
 import { downloadSupervisorReport } from "@/lib/api/supervisor-report";
 import type { AttendanceDay, Semester, UUID } from "@/lib/api/types";
+import { soonDeadlines } from "@/lib/grading-lock";
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
 
 /** O'quv yili filtri: faol yil (server default) | barcha yillar (`all` — backend sentineli) | UUID */
@@ -116,6 +122,7 @@ export function SupervisorDashboard() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const user = useAuthStore((s) => s.user);
+  const decor = useSeasonalDecor();
 
   const { data: academicYears } = useAcademicYears();
   const [academicYearId, setAcademicYearId] = useState<string>(ACTIVE_YEAR);
@@ -148,6 +155,11 @@ export function SupervisorDashboard() {
   const studentParam = searchParams.get(STUDENT_PARAM);
   const selectedAssignment = assignments?.find((a) => a.id === studentParam) ?? null;
   const selectedId: UUID | null = selectedAssignment?.id ?? null;
+  // Baholash muddati yaqin talabalar (2026-12-23) — muddat o'tgach baholash yopiladi
+  const soonGrading = useMemo(
+    () => soonDeadlines((assignments ?? []).filter((a) => a.status !== "cancelled"), todayStr()),
+    [assignments],
+  );
 
   const selectStudent = (id: UUID | null) => {
     setSearchParams(
@@ -240,7 +252,8 @@ export function SupervisorDashboard() {
   return (
     <div className="container mx-auto overflow-x-hidden px-3 py-4 sm:px-6 sm:py-8">
       <div className="mx-auto max-w-4xl space-y-4 sm:space-y-6">
-        <section className="dash-welcome">
+        <section className={cn("dash-welcome", decor && "sd-host")}>
+          {decor && <SeasonalBanner decor={decor} />}
           <div className="min-w-0">
             <span>{kicker}</span>
             <h2>{t("supervisor.welcome", { name: user?.first_name })}</h2>
@@ -323,6 +336,18 @@ export function SupervisorDashboard() {
         {assignmentsError && (
           <Alert variant="destructive">
             <AlertDescription>{assignmentsError.message}</AlertDescription>
+          </Alert>
+        )}
+
+        {soonGrading.count > 0 && soonGrading.nearest && (
+          <Alert>
+            <CalendarClock className="h-4 w-4" />
+            <AlertDescription>
+              {t("gradingLock.dashboardSoon", {
+                count: soonGrading.count,
+                date: formatTashkentDate(soonGrading.nearest, dateLocale()),
+              })}
+            </AlertDescription>
           </Alert>
         )}
 
@@ -499,9 +524,17 @@ export function SupervisorDashboard() {
             {/* Topshiriq / kundalik / dars tahlili — tanlangan talaba bo'yicha */}
             {showTasks &&
               (selectedId ? (
-                <SupervisorReviewPanel key={selectedId} assignmentId={selectedId} />
+                <SupervisorReviewPanel
+                  key={selectedId}
+                  assignmentId={selectedId}
+                  lockInfo={selectedAssignment}
+                />
               ) : assignments.length === 1 && assignments[0] ? (
-                <SupervisorReviewPanel key={assignments[0].id} assignmentId={assignments[0].id} />
+                <SupervisorReviewPanel
+                  key={assignments[0].id}
+                  assignmentId={assignments[0].id}
+                  lockInfo={assignments[0]}
+                />
               ) : (
                 <Card>
                   <CardContent className="py-8 text-center">
@@ -519,6 +552,8 @@ export function SupervisorDashboard() {
           </>
         )}
       </div>
+      {/* Mavsumiy bezak: sahifa qatlami faqat bosh sahifada (topshiriqlar sahifasida emas) */}
+      {!isTasksRoute && !isAttendanceRoute && <SeasonalPageLayer decor={decor} />}
     </div>
   );
 }

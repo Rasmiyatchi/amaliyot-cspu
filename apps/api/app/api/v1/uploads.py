@@ -29,9 +29,14 @@ from app.db.session import SessionDep
 from app.models.enums import UserRole
 from app.models.task import JournalEntry, LessonAnalysis, Task
 from app.models.user import User
+from app.services import grading_lock
 from app.services import uploads as svc
 from app.services.scoping import assert_assignment_access
-from app.services.task import _check_student_owns, _check_supervisor_owns
+from app.services.task import (
+    _check_student_owns,
+    _check_supervisor_owns,
+    assert_task_submission_open,
+)
 
 router = APIRouter(prefix="/uploads", tags=["uploads"])
 
@@ -40,7 +45,7 @@ _optional_bearer = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_erro
 
 
 async def _check_entity_access(  # type: ignore[no-untyped-def]
-    db, kind: str, entity_id: UUID, user
+    db, kind: str, entity_id: UUID, user, *, write: bool = False
 ) -> None:
     """Foydalanuvchi entity'ga ruxsati borligini tekshiradi.
 
@@ -66,8 +71,15 @@ async def _check_entity_access(  # type: ignore[no-untyped-def]
         await assert_assignment_access(db, user, entity.assignment_id)
     elif user.role == UserRole.STUDENT:
         await _check_student_owns(db, entity.assignment_id, user.id)
+        if write and kind == "task":
+            # Deadline o'tgach talaba fayl qo'sha yoki o'chira olmaydi (2026-12-23)
+            await assert_task_submission_open(db, entity_id)
     elif user.role == UserRole.SUPERVISOR:
-        await _check_supervisor_owns(db, entity.assignment_id, user.id)
+        owned = await _check_supervisor_owns(db, entity.assignment_id, user.id)
+        if write:
+            # Kirishi cheklangan talaba yoki baholash muddati o'tgan — rahbar fayl qo'sha
+            # yoki o'chira olmaydi (2026-12-23)
+            await grading_lock.assert_supervisor_can_grade(db, user, owned)
     else:
         raise HTTPException(status.HTTP_403_FORBIDDEN)
 
@@ -131,7 +143,7 @@ async def upload_attachment(
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "kind: task | journal | analysis"
         )
-    await _check_entity_access(db, kind, entity_id, user)
+    await _check_entity_access(db, kind, entity_id, user, write=True)
     attachment = await svc.save_file(db, file, user)
     attachments = await svc.attach_to_entity(db, kind, entity_id, attachment)
     return {"attachment": attachment, "all": attachments}
@@ -153,7 +165,7 @@ async def delete_attachment(
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "kind: task | journal | analysis"
         )
-    await _check_entity_access(db, kind, entity_id, user)
+    await _check_entity_access(db, kind, entity_id, user, write=True)
     await svc.detach_from_entity(db, kind, entity_id, attachment_id)
 
 

@@ -1,4 +1,4 @@
-import { AlertTriangle, Ban, Loader2, Search, Settings } from "lucide-react";
+import { AlertTriangle, Ban, Download, Loader2, Search, Settings } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -34,6 +34,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { dateLocale } from "@/i18n";
 import {
+  downloadAttendanceWarningsExcel,
   useAttendanceWarnings,
   useConfirmAttendanceWarnings,
   type AttendanceWarning,
@@ -52,6 +53,19 @@ export function AttendanceWarningsPanel() {
   const [showRestricted, setShowRestricted] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+
+  // Excel: ro'yxatdagi barcha talabalar (cheklanganlari ham) — Telegram'da e'lon qilish uchun
+  const downloadExcel = async () => {
+    setDownloading(true);
+    try {
+      await downloadAttendanceWarningsExcel(t("attendanceControl.downloadError"));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t("attendanceControl.downloadError"));
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const threshold = data?.threshold ?? 60;
   const items = useMemo(
@@ -153,6 +167,18 @@ export function AttendanceWarningsPanel() {
         )}
         <div className="ml-auto flex items-center gap-2">
           {isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+          <Button
+            variant="outline"
+            disabled={downloading || (data?.items.length ?? 0) === 0}
+            onClick={() => void downloadExcel()}
+          >
+            {downloading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
+            {t("attendanceControl.downloadExcel")}
+          </Button>
           <Button
             variant="destructive"
             disabled={chosen.length === 0}

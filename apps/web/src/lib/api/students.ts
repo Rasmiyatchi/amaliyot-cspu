@@ -1,11 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
 import { bulkDeleteInBatches } from "@/lib/api/bulk-delete";
 import type {
+  AssignmentStatus,
   DegreeType,
   EducationForm,
   Gender,
+  ISODate,
   Paginated,
   Student,
   StudentStatus,
@@ -32,6 +34,8 @@ export type StudentFilters = {
   has_contract?: boolean;
   /** Qurilmasi kompyuter yoki ilova ichidagi brauzerga (webview) bog'langanlar */
   desktop_device?: boolean;
+  /** 2-OTM (true) / amaliyotga tegishli (false) */
+  practice_exempt?: boolean;
 };
 
 export const studentKeys = {
@@ -41,6 +45,7 @@ export const studentKeys = {
     [...studentKeys.lists(), filters, page, pageSize] as const,
   detail: (id: UUID) => [...studentKeys.all, "detail", id] as const,
   dailyHours: (id: UUID) => [...studentKeys.all, "daily-hours", id] as const,
+  stale: (ids?: UUID[]) => [...studentKeys.all, "stale", ids ?? "all"] as const,
 };
 
 export type StudentDailyHours = {
@@ -66,6 +71,8 @@ function toQueryString(filters: StudentFilters, page: number, pageSize: number):
   if (filters.has_contract !== undefined) qs.set("has_contract", String(filters.has_contract));
   if (filters.desktop_device !== undefined)
     qs.set("desktop_device", String(filters.desktop_device));
+  if (filters.practice_exempt !== undefined)
+    qs.set("practice_exempt", String(filters.practice_exempt));
   if (filters.search) qs.set("search", filters.search);
   return qs.toString();
 }
@@ -206,6 +213,7 @@ export type StudentUpdatePayload = Partial<Omit<StudentCreatePayload, "hemis_id"
   /** Amaliyot ID — import xato ID bilan kelsa admin tuzatadi (unique) */
   hemis_id?: string;
   status?: StudentStatus;
+  practice_exempt?: boolean;
 };
 
 export function useCreateStudent() {
@@ -299,5 +307,92 @@ export function useBulkResetDevices() {
     onSuccess: (res) => {
       if (!res.dry_run) void qc.invalidateQueries({ queryKey: studentKeys.all });
     },
+  });
+}
+
+// ─── Status / 2-OTM (2026-12-24) ─────────────────────────────────────────────
+// Status «O'qiyapti»dan boshqaga o'tsa yoki talaba 2-OTM bo'lsa biriktirishi avtomatik bekor
+// qilinmaydi: admin ro'yxatni ko'radi va sabab bilan bekor qiladi.
+
+export type StaleAssignmentStudent = {
+  student_id: UUID;
+  full_name: string;
+  hemis_id: string;
+  group_name: string | null;
+  status: StudentStatus;
+  practice_exempt: boolean;
+  assignments: {
+    id: UUID;
+    status: AssignmentStatus;
+    practice_type_name: string;
+    start_date: ISODate;
+    end_date: ISODate;
+  }[];
+};
+
+export type StaleCancelResult = { cancelled: number; students: number };
+
+export type PracticeExemptBulkRequest = {
+  value: boolean;
+  student_ids?: UUID[];
+  group_ids?: UUID[];
+};
+
+export type PracticeExemptBulkResult = {
+  updated: number;
+  student_ids: UUID[];
+  /** Belgilanganlardan tugamagan biriktirishi borlar — ko'rib chiqish oynasi taklif qilinadi */
+  stale_students: number;
+};
+
+/** `ids` — faqat shu talabalar; bo'sh — barchasi (fakultet doirasida). */
+export function staleAssignmentsQuery(ids?: UUID[]) {
+  return queryOptions({
+    queryKey: studentKeys.stale(ids),
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      for (const id of ids ?? []) qs.append("student_ids", id);
+      const query = qs.toString();
+      return api
+        .get(`v1/students/stale-assignments${query ? `?${query}` : ""}`)
+        .json<StaleAssignmentStudent[]>();
+    },
+  });
+}
+
+export function useStaleAssignments(ids: UUID[] | undefined, { enabled = true } = {}) {
+  return useQuery({ ...staleAssignmentsQuery(ids), enabled });
+}
+
+/** Biriktirishlar, statistika va talabalar keshlari — bekor qilish / belgilashdan keyin. */
+function useInvalidateAfterReview() {
+  const qc = useQueryClient();
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: studentKeys.all }),
+      qc.invalidateQueries({ queryKey: ["assignments"] }),
+      qc.invalidateQueries({ queryKey: ["stats"] }),
+    ]);
+}
+
+export function useCancelStaleAssignments() {
+  const invalidate = useInvalidateAfterReview();
+  return useMutation({
+    mutationFn: (data: { student_ids: UUID[]; reason: string }) =>
+      api
+        .post("v1/students/stale-assignments/cancel", { json: data, timeout: 120_000 })
+        .json<StaleCancelResult>(),
+    onSuccess: invalidate,
+  });
+}
+
+export function useBulkPracticeExempt() {
+  const invalidate = useInvalidateAfterReview();
+  return useMutation({
+    mutationFn: (data: PracticeExemptBulkRequest) =>
+      api
+        .post("v1/students/practice-exempt", { json: data, timeout: 120_000 })
+        .json<PracticeExemptBulkResult>(),
+    onSuccess: invalidate,
   });
 }

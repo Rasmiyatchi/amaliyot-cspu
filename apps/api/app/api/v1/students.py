@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from loguru import logger
 
-from app.api.deps import RequireAdmin, RequireStructure, require_any_permission
+from app.api.deps import RequireAdmin, RequirePractice, RequireStructure, require_any_permission
 from app.db.session import SessionDep
 from app.models.enums import StudentStatus, UserRole
 from app.models.student import Student
@@ -16,6 +16,11 @@ from app.schemas.common import CredentialsUpdate, Paginated
 from app.schemas.student import (
     DeviceResetRequest,
     DeviceResetResult,
+    PracticeExemptBulkRequest,
+    PracticeExemptBulkResult,
+    StaleAssignmentStudent,
+    StaleCancelRequest,
+    StaleCancelResult,
     StudentBulkDeleteError,
     StudentBulkDeleteRequest,
     StudentBulkDeleteResult,
@@ -29,6 +34,7 @@ from app.schemas.student import (
 )
 from app.services import audit_log as audit
 from app.services import student_daily_hours as svc_daily_hours
+from app.services import student_review as review_svc
 from app.services.scoping import assert_faculty_scope, group_faculty_id, is_faculty_scoped
 from app.services.student import bulk_reset_devices as svc_bulk_reset_devices
 from app.services.student import create_student as svc_create_student
@@ -73,6 +79,7 @@ async def list_students(
         None, description="Qurilmasi kompyuter yoki ilova ichidagi brauzerga bog'langanlar"
     ),
     search: str | None = Query(None, min_length=1, max_length=100),
+    practice_exempt: bool | None = Query(None, description="2-OTM (saytda amaliyot o'tmaydi)"),
 ) -> Paginated[StudentRead]:
     if user.role == UserRole.ADMIN and user.faculty_id:
         faculty_id = user.faculty_id
@@ -92,6 +99,7 @@ async def list_students(
         has_device,
         has_contract,
         desktop_device,
+        practice_exempt,
     )
     return Paginated(
         items=[StudentRead.model_validate(i) for i in items],
@@ -99,6 +107,96 @@ async def list_students(
         page=page,
         page_size=page_size,
     )
+
+
+# ─── Status / 2-OTM (2026-12-24) — statik yo'llar `/{id_}` dan OLDIN ─────────
+
+
+@router.get(
+    "/stale-assignments",
+    response_model=list[StaleAssignmentStudent],
+    summary="O'qimayotgan yoki 2-OTM, lekin hali tugamagan biriktirishi bor talabalar",
+)
+async def list_stale_assignments(
+    db: SessionDep,
+    user: RequireAdmin,
+    student_ids: Annotated[list[UUID] | None, Query()] = None,
+) -> list[StaleAssignmentStudent]:
+    """Status o'zgarganda biriktirish avtomatik bekor qilinmaydi — admin shu ro'yxatni ko'radi."""
+    rows = await review_svc.list_stale(db, user, student_ids)
+    return [StaleAssignmentStudent.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/stale-assignments/cancel",
+    response_model=StaleCancelResult,
+    summary="O'qimayotgan / 2-OTM talabalarning tugamagan biriktirishlarini bekor qilish",
+)
+async def cancel_stale_assignments(
+    data: StaleCancelRequest, request: Request, db: SessionDep, user: RequirePractice
+) -> StaleCancelResult:
+    reason = data.reason.strip()
+    ids, students = await review_svc.cancel_stale(db, user, data.student_ids, reason)
+    if ids:
+        await audit.log(
+            db,
+            actor=user,
+            action="bulk_update",
+            entity_type="practice_assignment",
+            entity_id=None,
+            summary=(
+                f"Statusi o'zgargan / 2-OTM talabalar biriktirishlari bekor qilindi: "
+                f"{len(ids)} ta ({len(students)} talaba)"
+            ),
+            metadata={
+                "reason": reason,
+                "assignment_ids": [str(i) for i in ids[:200]],
+                "changes": [{"field": "status", "before": "active", "after": "cancelled"}],
+            },
+            request=request,
+            subjects=students,
+        )
+        await db.commit()
+    return StaleCancelResult(cancelled=len(ids), students=len(students))
+
+
+@router.post(
+    "/practice-exempt",
+    response_model=PracticeExemptBulkResult,
+    summary="2-OTM belgisini ommaviy qo'yish yoki olib tashlash",
+)
+async def bulk_practice_exempt(
+    data: PracticeExemptBulkRequest, request: Request, db: SessionDep, user: RequireStructure
+) -> PracticeExemptBulkResult:
+    try:
+        ids = await review_svc.set_practice_exempt(
+            db, user, value=data.value, student_ids=data.student_ids, group_ids=data.group_ids
+        )
+    except ValueError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
+    stale = 0
+    if ids:
+        verb = "qo'yildi" if data.value else "olib tashlandi"
+        await audit.log(
+            db,
+            actor=user,
+            action="bulk_update",
+            entity_type="student",
+            entity_id=None,
+            summary=f"2-OTM belgisi {verb}: {len(ids)} talaba",
+            metadata={
+                "changes": [
+                    {"field": "practice_exempt", "before": not data.value, "after": data.value}
+                ],
+                "group_ids": [str(g) for g in data.group_ids],
+            },
+            request=request,
+            subjects=ids,
+        )
+        await db.commit()
+        if data.value:
+            stale = len(await review_svc.list_stale(db, user, ids))
+    return PracticeExemptBulkResult(updated=len(ids), student_ids=ids, stale_students=stale)
 
 
 @router.get("/{id_}", response_model=StudentRead)
@@ -137,6 +235,10 @@ async def create_student(
     return StudentRead.model_validate(result)
 
 
+def _plain(value: Any) -> Any:
+    return getattr(value, "value", value)
+
+
 @router.patch(
     "/{id_}",
     response_model=StudentRead,
@@ -167,6 +269,14 @@ async def update_student(
             "from": str(old_group_id) if old_group_id else None,
             "to": str(payload["group_id"]) if payload["group_id"] else None,
         }
+    # Status va 2-OTM statistikaga ta'sir qiladi — oldingi/yangi qiymat tarixda ko'rinsin
+    changes = [
+        {"field": f, "before": _plain(before.get(f)), "after": _plain(result.get(f))}
+        for f in ("status", "practice_exempt")
+        if f in payload and _plain(before.get(f)) != _plain(result.get(f))
+    ]
+    if changes:
+        metadata["changes"] = changes
     await audit.log(
         db,
         actor=user,
@@ -212,6 +322,7 @@ async def bulk_delete_students(
                 entity_id=sid,
                 summary=f"Talaba o'chirildi (ommaviy): {full_name or sid}",
                 request=request,
+                subjects=[sid],
             )
             await db.commit()
             deleted += 1
@@ -250,6 +361,7 @@ async def delete_student(
         entity_id=id_,
         summary=f"Talaba o'chirildi: {full_name}",
         request=request,
+        subjects=[id_],
     )
     await db.commit()
 
@@ -422,6 +534,9 @@ async def bulk_reset_devices(
                 "truncated": res["bound"] > len(res["user_ids"]),
             },
             request=request,
+            subjects=await audit.students_of(
+                db, "student", [*res["user_ids"], *(payload.student_ids or [])]
+            ),
         )
         await db.commit()
     return DeviceResetResult(

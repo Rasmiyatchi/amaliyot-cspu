@@ -50,8 +50,11 @@ def _apply_student_filters(  # type: ignore[no-untyped-def]
     status: StudentStatus | None,
     search: str | None,
     has_contract: bool | None = None,
+    practice_exempt: bool | None = None,
 ):
     """Talabalar ro'yxati/eksporti uchun umumiy filtrlar."""
+    if practice_exempt is not None:
+        stmt = stmt.where(Student.practice_exempt.is_(practice_exempt))
     if has_contract is not None:
         from app.services.student import has_contract_expr
 
@@ -94,6 +97,7 @@ async def export_student_credentials(
     status: StudentStatus | None = None,
     search: str | None = None,
     has_contract: bool | None = None,
+    practice_exempt: bool | None = None,
 ) -> list[dict[str, Any]]:
     """Talabalar login/parol jadvali uchun ma'lumot (DB'dan, istalgan vaqtda).
 
@@ -130,6 +134,7 @@ async def export_student_credentials(
         status=status,
         search=search,
         has_contract=has_contract,
+        practice_exempt=practice_exempt,
     )
     rows = (await db.execute(stmt)).all()
     return [
@@ -158,6 +163,7 @@ async def export_students(
     status: StudentStatus | None = None,
     search: str | None = None,
     has_contract: bool | None = None,
+    practice_exempt: bool | None = None,
 ) -> bytes:
     from app.services.student import has_contract_expr
 
@@ -178,6 +184,7 @@ async def export_students(
             Student.education_form,
             Student.degree_type,
             Student.status,
+            Student.practice_exempt,
             User.email,
             User.phone,
             has_contract_expr().label("has_contract"),
@@ -199,6 +206,7 @@ async def export_students(
         status=status,
         search=search,
         has_contract=has_contract,
+        practice_exempt=practice_exempt,
     )
 
     rows = (await db.execute(stmt)).all()
@@ -218,11 +226,15 @@ async def export_students(
         "Ta'lim shakli",
         "Daraja",
         "Status",
+        "2-OTM",
         "Email",
         "Telefon",
         "Shartnoma",
     ]
-    data = [[*list(r)[:-1], "Ha" if r[-1] else "Yo'q"] for r in rows]
+    yes_no = {True: "Ha", False: "Yo'q"}
+    data = [
+        [*list(r)[:15], yes_no[bool(r[15])], *list(r)[16:-1], yes_no[bool(r[-1])]] for r in rows
+    ]
     return _to_csv(headers, data)
 
 

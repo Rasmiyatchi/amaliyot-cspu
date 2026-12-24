@@ -37,6 +37,7 @@ async def list_audit_logs(
     faculty_id: UUID | None = None,
     exclude_action: list[str] | None = Query(None, description="Yashiriladigan amallar"),
     show_hidden: bool = Query(False, description="Yashirilganlarni ko'rsatish (ROOT)"),
+    student_id: UUID | None = Query(None, description="Talaba «Tarix»i (students.id)"),
 ) -> Paginated[AuditLogRead]:
     _check_range(date_from, date_to)
     # Yashirilgan yozuvlarni faqat ROOT (asosiy administrator) ko'ra oladi.
@@ -55,6 +56,7 @@ async def list_audit_logs(
         faculty_id=faculty_id,
         exclude_actions=exclude_action,
         include_hidden=include_hidden,
+        student_id=student_id,
     )
     reads = [AuditLogRead.model_validate(i) for i in items]
     if include_hidden:
@@ -108,6 +110,7 @@ async def export_audit_logs(
     search: str | None = Query(None, min_length=1, max_length=100),
     faculty_id: UUID | None = None,
     exclude_action: list[str] | None = Query(None),
+    student_id: UUID | None = None,
 ) -> Response:
     _check_range(date_from, date_to)
     content, exported, total = await svc.export_logs(
@@ -120,6 +123,7 @@ async def export_audit_logs(
         search=search,
         faculty_id=faculty_id,
         exclude_actions=exclude_action,
+        student_id=student_id,
     )
     # Eksportning o'zi ham jurnalga tushadi
     await svc.log(
@@ -142,6 +146,7 @@ async def export_audit_logs(
                 "search": search,
                 "faculty_id": faculty_id,
                 "exclude_action": exclude_action,
+                "student_id": student_id,
             },
         },
         request=request,

@@ -2,6 +2,8 @@ import { Bell, Home, UserCircle, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router-dom";
 
+import { SeasonalNavDecor, SeasonalNavHomeHat } from "@/components/seasonal/student-slots";
+import { useSeasonalDecor } from "@/components/seasonal/useSeasonalDecor";
 import { useUnreadCount } from "@/lib/api/notifications";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +25,8 @@ export function StudentMobileNav() {
   const { t } = useTranslation();
   const { data: count } = useUnreadCount();
   const unread = count?.unread ?? 0;
+  // Mavsumiy bezak (C9) — menyu ustida qor uyumi / yurib o'tuvchi Qorbobo, faqat ko'rinish
+  const decor = useSeasonalDecor();
 
   return (
     <nav
@@ -49,12 +53,14 @@ export function StudentMobileNav() {
                     {unread > 99 ? "99+" : unread}
                   </span>
                 )}
+                {to === "/student" && <SeasonalNavHomeHat decor={decor} />}
               </span>
               {t(labelKey)}
             </NavLink>
           </li>
         ))}
       </ul>
+      <SeasonalNavDecor decor={decor} />
     </nav>
   );
 }

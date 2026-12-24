@@ -1,31 +1,20 @@
-import {
-  ArrowRight,
-  Download,
-  Eye,
-  EyeOff,
-  History,
-  Loader2,
-  Lock,
-  Search,
-  Shield,
-} from "lucide-react";
+import { Download, History, Loader2, Lock, Search, Shield } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
-import { fieldLabel, formatChangeValue } from "@/components/admin/audit/change-format";
+import { ActionBadge, AuditDetail, RowSummary } from "@/components/admin/audit/audit-entry";
+import {
+  ACTION_LABEL_KEY,
+  ENTITY_LABEL_KEY,
+  actionLabel,
+  entityLabel,
+  roleLabel,
+} from "@/components/admin/audit/audit-labels";
 import { ListPagination } from "@/components/admin/students/list-pagination";
 import { formatTashkentDateTime } from "@/components/attendance/attendance-date-utils";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -52,9 +41,6 @@ import {
   downloadAuditLogsXlsx,
   useAuditActions,
   useAuditLogs,
-  useHideAuditLog,
-  useUnhideAuditLog,
-  type AuditChange,
   type AuditLog,
   type AuditLogFilters,
 } from "@/lib/api/audit-logs";
@@ -63,338 +49,9 @@ import { useAuthStore } from "@/stores/auth";
 
 const ALL = "__all__";
 const PAGE_SIZE = 30;
-/** Har bir muvaffaqiyatli kirish ham yoziladi — standart ko'rinishda yashiriladi */
-const HIDDEN_BY_DEFAULT = ["login"];
 
-const ACTION_LABEL_KEY: Record<string, string> = {
-  create: "adminAuditLog.action.create",
-  update: "adminAuditLog.action.update",
-  delete: "adminAuditLog.action.delete",
-  approve: "adminAuditLog.action.approve",
-  reject: "adminAuditLog.action.reject",
-  override: "adminAuditLog.action.override",
-  login_reset: "adminAuditLog.action.loginReset",
-  import: "adminAuditLog.action.import",
-  export: "adminAuditLog.action.export",
-  bulk_update: "adminAuditLog.action.bulkUpdate",
-  revert: "adminAuditLog.action.revert",
-  grade: "adminAuditLog.action.grade",
-  finalize: "adminAuditLog.action.finalize",
-  reassign: "adminAuditLog.action.reassign",
-  broadcast: "adminAuditLog.action.broadcast",
-  device_reset: "adminAuditLog.action.deviceReset",
-  device_rebind_auto: "adminAuditLog.action.deviceRebindAuto",
-  login: "adminAuditLog.action.login",
-  login_failed: "adminAuditLog.action.loginFailed",
-  grade_sheet_generated: "adminAuditLog.action.gradeSheetGenerated",
-  return: "adminAuditLog.action.return",
-};
-
-const ACTION_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
-  create: "default",
-  update: "secondary",
-  delete: "destructive",
-  approve: "default",
-  reject: "destructive",
-  override: "destructive",
-  login_reset: "secondary",
-  import: "secondary",
-  export: "outline",
-  bulk_update: "secondary",
-  revert: "secondary",
-  grade: "default",
-  finalize: "default",
-  reassign: "default",
-  broadcast: "secondary",
-  device_reset: "destructive",
-  device_rebind_auto: "secondary",
-  login: "outline",
-  login_failed: "destructive",
-  grade_sheet_generated: "outline",
-  return: "secondary",
-};
-
-const ENTITY_LABEL_KEY: Record<string, string> = {
-  student: "common.student",
-  student_credentials: "adminAuditLog.entity.studentCredentials",
-  supervisor: "common.supervisor",
-  contract: "adminAuditLog.entity.contract",
-  attendance_day: "adminAuditLog.entity.attendanceDay",
-  final_report: "adminAuditLog.entity.finalReport",
-  practice_assignment: "adminAuditLog.entity.practiceAssignment",
-  task_template: "adminAuditLog.entity.taskTemplate",
-  document: "adminAuditLog.entity.document",
-  organization: "common.organization",
-  area: "common.area",
-  admin: "adminAuditLog.entity.admin",
-  access_restriction: "adminAuditLog.entity.accessRestriction",
-  system_settings: "adminAuditLog.entity.systemSettings",
-  database: "adminAuditLog.entity.database",
-  broadcast: "adminAuditLog.entity.broadcast",
-  session: "adminAuditLog.entity.session",
-  audit_log: "adminAuditLog.entity.auditLog",
-  grade_sheet: "adminAuditLog.entity.gradeSheet",
-};
-
-const ROLE_LABEL_KEY: Record<string, string> = {
-  super_admin: "adminAdminSidebar.roles.superAdmin",
-  admin: "adminAdminSidebar.roles.admin",
-  supervisor: "common.supervisor",
-  student: "common.student",
-};
-
-function isChange(v: unknown): v is AuditChange {
-  return !!v && typeof v === "object" && "field" in v;
-}
-
-/** `metadata_json` dan eski → yangi qiymatlar: `changes` yoki `before`/`after` juftligi. */
-function extractChanges(meta: Record<string, unknown> | null): AuditChange[] {
-  if (!meta) return [];
-  const changes = meta.changes;
-  if (Array.isArray(changes)) {
-    return changes.filter(isChange).filter((c) => "before" in c || "after" in c);
-  }
-  const before = meta.before;
-  const after = meta.after;
-  if (before && after && typeof before === "object" && typeof after === "object") {
-    const b = before as Record<string, unknown>;
-    const a = after as Record<string, unknown>;
-    return Object.keys(a)
-      .filter((k) => JSON.stringify(b[k]) !== JSON.stringify(a[k]))
-      .map((k) => ({ field: k, before: b[k], after: a[k] }));
-  }
-  return [];
-}
-
-function affectedOf(meta: Record<string, unknown> | null): {
-  n: number | null;
-  result: string | null;
-} {
-  if (!meta) return { n: null, result: null };
-  const n = typeof meta.affected_count === "number" ? meta.affected_count : null;
-  const result = typeof meta.result === "string" ? meta.result : null;
-  return { n, result };
-}
-
-type BulkItem = { student?: string; ok?: boolean; error?: string | null; changes?: AuditChange[] };
-
-function bulkItemsOf(meta: Record<string, unknown> | null): BulkItem[] {
-  const items = meta?.items;
-  return Array.isArray(items)
-    ? (items.filter((i) => i && typeof i === "object") as BulkItem[])
-    : [];
-}
-
-function ChangeLine({
-  c,
-}: {
-  c: AuditChange & { before_label?: string | null; after_label?: string | null };
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-      <span className="font-medium">{fieldLabel(c.field)}:</span>
-      <span className="text-muted-foreground line-through decoration-destructive/60">
-        {formatChangeValue(c.field, c.before, c.before_label)}
-      </span>
-      <ArrowRight className="h-3 w-3 text-muted-foreground" />
-      <span>{formatChangeValue(c.field, c.after, c.after_label)}</span>
-    </div>
-  );
-}
-
-function ActionBadge({ action }: { action: string }) {
-  const { t } = useTranslation();
-  return (
-    <Badge variant={ACTION_VARIANT[action] ?? "outline"} className="whitespace-nowrap">
-      {ACTION_LABEL_KEY[action] ? t(ACTION_LABEL_KEY[action]!) : action}
-    </Badge>
-  );
-}
-
-function AuditDetail({
-  log,
-  isRoot,
-  onClose,
-}: {
-  log: AuditLog;
-  isRoot: boolean;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const hide = useHideAuditLog();
-  const unhide = useUnhideAuditLog();
-  const meta = log.metadata_json;
-  const changes = extractChanges(meta);
-  const { n, result } = affectedOf(meta);
-  const items = bulkItemsOf(meta);
-
-  const toggleHidden = async () => {
-    try {
-      if (log.is_hidden) {
-        await unhide.mutateAsync(log.id);
-        toast.success(t("adminAuditLog.unhidden"));
-      } else {
-        await hide.mutateAsync(log.id);
-        toast.success(t("adminAuditLog.hidden"));
-      }
-      onClose();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : t("common.error"));
-    }
-  };
-
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="flex flex-wrap items-center gap-2 pr-6">
-            <ActionBadge action={log.action} />
-            {log.is_hidden && (
-              <Badge variant="outline" className="text-muted-foreground">
-                {t("adminAuditLog.hiddenBadge")}
-              </Badge>
-            )}
-            <span className="break-words text-base">{log.summary}</span>
-          </DialogTitle>
-          <DialogDescription>
-            {formatTashkentDateTime(log.created_at, dateLocale())}
-          </DialogDescription>
-        </DialogHeader>
-
-        {isRoot && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="self-start"
-            onClick={() => void toggleHidden()}
-            disabled={hide.isPending || unhide.isPending}
-          >
-            {log.is_hidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-            {log.is_hidden ? t("adminAuditLog.unhide") : t("adminAuditLog.hide")}
-          </Button>
-        )}
-        <dl className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg border border-border bg-muted/20 p-3 text-xs">
-          <dt className="text-muted-foreground">{t("adminAuditLog.whoColumn")}</dt>
-          <dd>
-            {log.actor_name ?? "—"}
-            {log.actor_role && (
-              <span className="text-muted-foreground">
-                {" · "}
-                {ROLE_LABEL_KEY[log.actor_role]
-                  ? t(ROLE_LABEL_KEY[log.actor_role]!)
-                  : log.actor_role}
-              </span>
-            )}
-          </dd>
-          <dt className="text-muted-foreground">{t("adminAuditLog.entityColumn")}</dt>
-          <dd className="break-all">
-            {ENTITY_LABEL_KEY[log.entity_type]
-              ? t(ENTITY_LABEL_KEY[log.entity_type]!)
-              : log.entity_type}
-            {log.entity_id && (
-              <span className="font-mono text-muted-foreground"> · {log.entity_id}</span>
-            )}
-          </dd>
-          {n !== null && (
-            <>
-              <dt className="text-muted-foreground">{t("adminAuditLog.affected")}</dt>
-              <dd>
-                {n}
-                {result && (
-                  <span className="text-muted-foreground">
-                    {" "}
-                    · {t(`adminAuditLog.result.${result}`, { defaultValue: result })}
-                  </span>
-                )}
-              </dd>
-            </>
-          )}
-          <dt className="text-muted-foreground">IP</dt>
-          <dd className="font-mono">{log.ip ?? "—"}</dd>
-          <dt className="text-muted-foreground">{t("adminAuditLog.userAgent")}</dt>
-          <dd className="break-all">{log.user_agent ?? "—"}</dd>
-        </dl>
-
-        {changes.length > 0 && (
-          <section className="space-y-1.5">
-            <h3 className="text-sm font-semibold">{t("adminAuditLog.changesTitle")}</h3>
-            <div className="space-y-1 rounded-lg border border-border p-3">
-              {changes.map((c) => (
-                <ChangeLine key={c.field} c={c} />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {items.length > 0 && (
-          <section className="space-y-1.5">
-            <h3 className="text-sm font-semibold">
-              {t("adminAuditLog.itemsTitle", { n: items.length })}
-            </h3>
-            <ul className="max-h-64 divide-y divide-border overflow-y-auto rounded-lg border border-border text-xs">
-              {items.map((it, i) => (
-                <li key={i} className="space-y-0.5 px-3 py-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium">{it.student ?? "—"}</span>
-                    {it.ok === false && (
-                      <Badge variant="destructive">{t("adminAuditLog.itemFailed")}</Badge>
-                    )}
-                  </div>
-                  {it.error && <div className="text-destructive">{it.error}</div>}
-                  {(it.changes ?? []).filter(isChange).map((c) => (
-                    <ChangeLine key={c.field} c={c} />
-                  ))}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {meta && (
-          <details className="rounded-lg border border-border p-3 text-xs">
-            <summary className="cursor-pointer text-muted-foreground">
-              {t("adminAuditLog.rawData")}
-            </summary>
-            <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all">
-              {JSON.stringify(meta, null, 2)}
-            </pre>
-          </details>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function RowSummary({ log }: { log: AuditLog }) {
-  const { t } = useTranslation();
-  const changes = extractChanges(log.metadata_json);
-  const { n } = affectedOf(log.metadata_json);
-  return (
-    <div className="min-w-0 space-y-1">
-      <div className="break-words">
-        {log.is_hidden && (
-          <Badge variant="outline" className="mr-1.5 align-middle text-muted-foreground">
-            {t("adminAuditLog.hiddenBadge")}
-          </Badge>
-        )}
-        {log.summary}
-      </div>
-      {changes.slice(0, 2).map((c) => (
-        <ChangeLine key={c.field} c={c} />
-      ))}
-      {changes.length > 2 && (
-        <div className="text-xs text-muted-foreground">
-          {t("adminAuditLog.moreChanges", { n: changes.length - 2 })}
-        </div>
-      )}
-      {n !== null && (
-        <Badge variant="outline" className="font-normal">
-          {t("adminAuditLog.affectedN", { n })}
-        </Badge>
-      )}
-    </div>
-  );
-}
+const byLabel = (label: (v: string) => string) => (a: string, b: string) =>
+  label(a).localeCompare(label(b), dateLocale());
 
 export function AuditLogPage() {
   const { t } = useTranslation();
@@ -407,7 +64,9 @@ export function AuditLogPage() {
   const [dateTo, setDateTo] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const search = useDebounce(searchInput.trim(), 300);
+  // Kirishlar juda ko'p (har kuni minglab) — ikkalasi ham standart holda yashiriladi
   const [hideLogins, setHideLogins] = useState(true);
+  const [hideFailedLogins, setHideFailedLogins] = useState(true);
   const isRoot = useAuthStore((s) => s.user?.is_root ?? false);
   const [showHidden, setShowHidden] = useState(false);
   const [page, setPage] = useState(1);
@@ -415,6 +74,10 @@ export function AuditLogPage() {
   const [exporting, setExporting] = useState(false);
 
   const rangeInvalid = !!dateFrom && !!dateTo && dateTo < dateFrom;
+  const excluded = [
+    ...(hideLogins ? ["login"] : []),
+    ...(hideFailedLogins ? ["login_failed"] : []),
+  ];
   const filters: AuditLogFilters = {
     ...(action !== ALL ? { action } : {}),
     ...(entity !== ALL ? { entity_type: entity } : {}),
@@ -423,7 +86,7 @@ export function AuditLogPage() {
     ...(dateTo && !rangeInvalid ? { date_to: dateTo as ISODate } : {}),
     ...(search ? { search } : {}),
     // Aniq amal tanlansa yashirish qo'llanmaydi (masalan, "Kirish" ni ko'rish uchun)
-    ...(hideLogins && action === ALL ? { exclude_action: HIDDEN_BY_DEFAULT } : {}),
+    ...(excluded.length > 0 && action === ALL ? { exclude_action: excluded } : {}),
     // Faqat ROOT yashirilgan yozuvlarni ham ko'ra oladi
     ...(isRoot && showHidden ? { show_hidden: true } : {}),
   };
@@ -434,9 +97,14 @@ export function AuditLogPage() {
     setPage(1);
   };
 
+  // Faqat jurnalda haqiqatan uchragan amallar (yuklanguncha — ma'lum ro'yxat); tanlangani doim qoladi
   const actionOptions = Array.from(
-    new Set([...Object.keys(ACTION_LABEL_KEY), ...(actions.data ?? [])]),
-  );
+    new Set([
+      ...(actions.data ?? Object.keys(ACTION_LABEL_KEY)),
+      ...(action !== ALL ? [action] : []),
+    ]),
+  ).sort(byLabel(actionLabel));
+  const entityOptions = Object.keys(ENTITY_LABEL_KEY).sort(byLabel(entityLabel));
 
   const handleExport = async () => {
     setExporting(true);
@@ -482,7 +150,10 @@ export function AuditLogPage() {
 
       <Alert className="mb-4 py-2.5">
         <Lock className="h-4 w-4" />
-        <AlertDescription className="text-xs">{t("adminAuditLog.immutableNote")}</AlertDescription>
+        <AlertDescription className="space-y-0.5 text-xs">
+          <p>{t("adminAuditLog.immutableNote")}</p>
+          <p>{t("adminAuditLog.retentionNote")}</p>
+        </AlertDescription>
       </Alert>
 
       <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -505,7 +176,7 @@ export function AuditLogPage() {
             <SelectItem value={ALL}>{t("adminAuditLog.allActions")}</SelectItem>
             {actionOptions.map((a) => (
               <SelectItem key={a} value={a}>
-                {ACTION_LABEL_KEY[a] ? t(ACTION_LABEL_KEY[a]!) : a}
+                {actionLabel(a)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -516,9 +187,9 @@ export function AuditLogPage() {
           </SelectTrigger>
           <SelectContent className="max-h-[320px]">
             <SelectItem value={ALL}>{t("adminAuditLog.allEntities")}</SelectItem>
-            {Object.keys(ENTITY_LABEL_KEY).map((e) => (
+            {entityOptions.map((e) => (
               <SelectItem key={e} value={e}>
-                {t(ENTITY_LABEL_KEY[e]!)}
+                {entityLabel(e)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -567,6 +238,15 @@ export function AuditLogPage() {
             onChange={(e) => update(() => setHideLogins(e.target.checked))}
           />
           {t("adminAuditLog.hideLogins")}
+        </label>
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-primary"
+            checked={hideFailedLogins}
+            onChange={(e) => update(() => setHideFailedLogins(e.target.checked))}
+          />
+          {t("adminAuditLog.hideFailedLogins")}
         </label>
         {isRoot && (
           <label className="flex cursor-pointer items-center gap-2 text-sm">
@@ -638,9 +318,7 @@ export function AuditLogPage() {
                   <div className="text-xs text-muted-foreground">
                     {log.actor_name ?? "—"}
                     {" · "}
-                    {ENTITY_LABEL_KEY[log.entity_type]
-                      ? t(ENTITY_LABEL_KEY[log.entity_type]!)
-                      : log.entity_type}
+                    {entityLabel(log.entity_type)}
                   </div>
                   <RowSummary log={log} />
                 </button>
@@ -681,20 +359,14 @@ export function AuditLogPage() {
                       <div className="text-sm">{log.actor_name ?? "—"}</div>
                       {log.actor_role && (
                         <div className="text-xs text-muted-foreground">
-                          {ROLE_LABEL_KEY[log.actor_role]
-                            ? t(ROLE_LABEL_KEY[log.actor_role]!)
-                            : log.actor_role}
+                          {roleLabel(log.actor_role)}
                         </div>
                       )}
                     </TableCell>
                     <TableCell>
                       <ActionBadge action={log.action} />
                     </TableCell>
-                    <TableCell className="text-sm">
-                      {ENTITY_LABEL_KEY[log.entity_type]
-                        ? t(ENTITY_LABEL_KEY[log.entity_type]!)
-                        : log.entity_type}
-                    </TableCell>
+                    <TableCell className="text-sm">{entityLabel(log.entity_type)}</TableCell>
                     <TableCell className="text-sm">
                       <RowSummary log={log} />
                     </TableCell>

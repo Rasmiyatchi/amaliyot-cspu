@@ -382,6 +382,7 @@ async def test_admin_excel_endpoint_fakultet_doirasi(db: AsyncSession) -> None:
     async def excel(role: UserRole, faculty_id: UUID | None) -> Any:
         user = SimpleNamespace(role=role, faculty_id=faculty_id)
         resp = await records_api.export_xlsx(
+            request=None,  # type: ignore[arg-type]
             db=db,
             current_user=user,  # type: ignore[arg-type]
             academic_year_id=year.id,

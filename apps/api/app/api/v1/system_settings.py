@@ -11,6 +11,7 @@ from app.api.deps import RequireAdmin, RequireSuperAdmin, RequireSystem
 from app.db.session import SessionDep
 from app.schemas.system_settings import (
     AttendanceSettingsRead,
+    SeasonalDecorPublic,
     SystemSettingsPublic,
     SystemSettingsRead,
     SystemSettingsUpdate,
@@ -30,6 +31,7 @@ async def get_public(db: SessionDep) -> SystemSettingsPublic:
         maintenance_mode=data["maintenance_mode"],
         maintenance_message=data["maintenance_message"],
         max_file_size_mb=data["max_file_size_mb"] or 10,
+        seasonal_decor=SeasonalDecorPublic(**svc.seasonal_decor_public(data)),
     )
 
 

@@ -6,15 +6,17 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Request, status
 
 from app.api.deps import RequireAdmin, RequireSuperAdmin
 from app.db.session import SessionDep
+from app.models.practice_type import PracticeType
 from app.schemas.practice_type import (
     PracticeTypeCreate,
     PracticeTypeRead,
     PracticeTypeUpdate,
 )
+from app.services import audit_log as audit
 from app.services import practice_type as svc
 
 router = APIRouter(prefix="/practice-types", tags=["practice-types"])
@@ -37,18 +39,36 @@ async def get_practice_type(id_: UUID, db: SessionDep, _: RequireAdmin) -> Pract
 
 @router.post("", response_model=PracticeTypeRead, status_code=status.HTTP_201_CREATED)
 async def create_practice_type(
-    data: PracticeTypeCreate, db: SessionDep, _: RequireSuperAdmin
+    data: PracticeTypeCreate, request: Request, db: SessionDep, user: RequireSuperAdmin
 ) -> PracticeTypeRead:
-    return PracticeTypeRead.model_validate(await svc.create_practice_type(db, data))
+    read = PracticeTypeRead.model_validate(await svc.create_practice_type(db, data))
+    await audit.record_change(
+        db, actor=user, request=request, model=PracticeType, entity_type="practice_type",
+        entity_id=read.id, before=None,
+    )
+    return read
 
 
 @router.patch("/{id_}", response_model=PracticeTypeRead)
 async def update_practice_type(
-    id_: UUID, data: PracticeTypeUpdate, db: SessionDep, _: RequireSuperAdmin
+    id_: UUID, data: PracticeTypeUpdate, request: Request, db: SessionDep, user: RequireSuperAdmin
 ) -> PracticeTypeRead:
-    return PracticeTypeRead.model_validate(await svc.update_practice_type(db, id_, data))
+    before = await audit.snapshot_of(db, PracticeType, id_)
+    read = PracticeTypeRead.model_validate(await svc.update_practice_type(db, id_, data))
+    await audit.record_change(
+        db, actor=user, request=request, model=PracticeType, entity_type="practice_type",
+        entity_id=id_, before=before,
+    )
+    return read
 
 
 @router.delete("/{id_}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_practice_type(id_: UUID, db: SessionDep, _: RequireSuperAdmin) -> None:
+async def delete_practice_type(
+    id_: UUID, request: Request, db: SessionDep, user: RequireSuperAdmin
+) -> None:
+    before = await audit.snapshot_of(db, PracticeType, id_)
     await svc.delete_practice_type(db, id_)
+    await audit.record_change(
+        db, actor=user, request=request, model=PracticeType, entity_type="practice_type",
+        entity_id=id_, before=before, deleted=True,
+    )

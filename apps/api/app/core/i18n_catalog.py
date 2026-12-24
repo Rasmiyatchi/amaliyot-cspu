@@ -497,6 +497,31 @@ EXACT: dict[str, str] = {
     ),
     "Rad etish sababini kiriting": "Укажите причину отклонения",
     "Davomat super admin tomonidan o'zgartirildi": "Посещаемость изменена супер-администратором",
+    # ── grading_lock.py (2026-12-23) ─────────────────────────────────────────
+    "Talabaning tizimga kirishi cheklangan — amaliyot rahbari uchun baholash yopiq": (
+        "Доступ студента к системе ограничен — оценивание для руководителя практики закрыто"
+    ),
+    "Bekor qilingan amaliyotga muddat belgilab bo'lmaydi": (
+        "Нельзя назначить срок для отменённой практики"
+    ),
+    "Davomat nazorati sozlamalarda o'chirilgan": "Контроль посещаемости отключён в настройках",
+    # ── task.py deadline qulfi (2026-12-23) ──────────────────────────────────
+    "Uzaytirish sanasi bugundan oldin bo'lishi mumkin emas": (
+        "Дата продления не может быть раньше сегодняшнего дня"
+    ),
+    # ── student_eligibility.py — 2-OTM (2026-12-24) ──────────────────────────
+    "Talaba 2-OTM — amaliyot saytda o'tkazilmaydi, biriktirilmaydi": (
+        "Студент 2-ОТМ — практика на сайте не проводится, прикрепление невозможно"
+    ),
+    "Talaba amaliyotga biriktirilmaydi: statusi «Bitirgan»": (
+        "Студента нельзя прикрепить к практике: статус «Выпускник»"
+    ),
+    "Talaba amaliyotga biriktirilmaydi: statusi «Haydalgan»": (
+        "Студента нельзя прикрепить к практике: статус «Отчислен»"
+    ),
+    "Talaba amaliyotga biriktirilmaydi: statusi «Akademik ta'til»": (
+        "Студента нельзя прикрепить к практике: статус «Академический отпуск»"
+    ),
 }
 
 PATTERNS: list[tuple[str, str]] = [
@@ -539,6 +564,23 @@ PATTERNS: list[tuple[str, str]] = [
         "Для отметки ухода должно пройти не менее {m} мин практики. Осталось: {rem} (ч:мин)",
     ),
     (r"Qaydnoma topilmadi: (?P<id>.+)", "Ведомость не найдена: {id}"),
+    # ── student_eligibility.py / student_review.py (2026-12-24) ──────────────
+    (
+        r"Bir so'rovda ko'pi bilan (?P<n>\d+) ta talaba — toraytiring",
+        "За один запрос — не более {n} студентов, сузьте выборку",
+    ),
+    (
+        r"Baholash muddati (?P<d>\d{2}\.\d{2}\.\d{4}) da tugagan — baholash yopiq\. "
+        r"Muddatni uzaytirish uchun Super Admin'ga murojaat qiling",
+        "Срок оценивания истёк {d} — оценивание закрыто. "
+        "Чтобы продлить срок, обратитесь к супер-администратору",
+    ),
+    (
+        r"Topshiriq muddati (?P<d>\d{2}\.\d{2}\.\d{4}) da tugagan — yuklash yopiq\. "
+        r"Muddatni uzaytirish uchun Super Admin'ga murojaat qiling",
+        "Срок задания истёк {d} — загрузка закрыта. "
+        "Чтобы продлить срок, обратитесь к супер-администратору",
+    ),
     # ── auth.py (brute-force himoyasi) ───────────────────────────────────────
     (
         r"Juda ko'p urinish\. (?P<minutes>\d+) daqiqadan keyin qayta urinib ko'ring",

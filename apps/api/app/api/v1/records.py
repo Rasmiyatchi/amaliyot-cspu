@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import date
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request, Response, status
@@ -10,6 +11,7 @@ from app.api.deps import RequirePractice, RequireSuperAdmin
 from app.db.session import SessionDep
 from app.models.enums import AssignmentStatus, DegreeType, EducationForm, UserRole
 from app.schemas.record import RecordRow
+from app.services import audit_log as audit_svc
 from app.services import pdf as pdf_svc
 from app.services import records as svc
 from app.services.qaydnoma_excel import build_qaydnoma_xlsx
@@ -91,8 +93,29 @@ async def list_records(
     return [RecordRow.model_validate(r) for r in rows]
 
 
+async def _log_records_export(
+    db: SessionDep,
+    request: Request,
+    user: Any,
+    kind: str,
+    rows: list[Any],
+    academic_year_id: UUID | None,
+) -> None:
+    """Qaydnoma (baholar, ism-familiya) yuklab olinishi audit jurnaliga (2026-12-23)."""
+    await audit_svc.log_export(
+        db,
+        actor=user,
+        request=request,
+        entity_type="grade_sheet",
+        summary=f"Baholash qaydnomasi yuklab olindi ({kind}): {len(rows)} talaba",
+        filters={"academic_year_id": academic_year_id, "format": kind},
+        rows=len(rows),
+    )
+
+
 @router.get("/export.xlsx", summary="Baholash qaydnomasi Excel")
 async def export_xlsx(
+    request: Request,
     db: SessionDep,
     current_user: RequirePractice,
     academic_year_id: UUID | None = None,
@@ -131,6 +154,7 @@ async def export_xlsx(
     )
     context = await svc.admin_qaydnoma_context(db, rows, academic_year_id=academic_year_id)
     content = await asyncio.to_thread(build_qaydnoma_xlsx, context)
+    await _log_records_export(db, request, current_user, "Excel", rows, academic_year_id)
     return Response(
         content=content,
         media_type=_XLSX_MIME,
@@ -140,6 +164,7 @@ async def export_xlsx(
 
 @router.get("/baholash-qaydnomasi.pdf", summary="Baholash qaydnomasi PDF")
 async def baholash_qaydnomasi(
+    request: Request,
     db: SessionDep,
     current_user: RequirePractice,
     academic_year_id: UUID | None = None,
@@ -179,6 +204,7 @@ async def baholash_qaydnomasi(
     )
     context = await svc.admin_qaydnoma_context(db, rows, academic_year_id=academic_year_id)
     pdf_bytes = await asyncio.to_thread(pdf_svc.render_records_pdf, context)
+    await _log_records_export(db, request, current_user, "PDF", rows, academic_year_id)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -242,6 +268,7 @@ async def delete_record(
 ) -> None:
     from app.services import audit_log as audit
 
+    subjects = await audit.resolve_subjects(db, "practice_assignment", id_)
     snapshot = await svc.delete_record(db, id_)
     await audit.log(
         db,
@@ -252,5 +279,6 @@ async def delete_record(
         summary="Qaydnoma (biriktirish) o'chirildi",
         metadata=snapshot,
         request=request,
+        subjects=subjects,
     )
     await db.commit()

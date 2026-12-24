@@ -25,6 +25,9 @@ import { AttendanceStatusBadge } from "@/components/admin/attendance/attendance-
 import { AttendanceWarningsBanner } from "@/components/admin/attendance-control/attendance-warnings-banner";
 import { formatTashkentDateTime } from "@/components/attendance/attendance-date-utils";
 import { StatCard } from "@/components/admin/stat-card";
+import { StaleAssignmentsAlert } from "@/components/admin/students/stale-assignments-alert";
+import { SeasonalBanner, SeasonalPageLayer } from "@/components/seasonal/SeasonalBanner";
+import { useSeasonalDecor } from "@/components/seasonal/useSeasonalDecor";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,6 +40,7 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { dateLocale } from "@/i18n";
 import { downloadStatsPdfReport, useRoleStats } from "@/lib/api/stats";
+import { cn } from "@/lib/utils";
 import { useAuthStore, type User } from "@/stores/auth";
 
 /** Admin modul ruxsati — `Protected` / backend `require_permission` bilan bir xil qoida. */
@@ -51,6 +55,7 @@ export function AdminHome() {
   const { t } = useTranslation();
   const user = useAuthStore((s) => s.user);
   const isSuperAdmin = user?.role === "super_admin";
+  const decor = useSeasonalDecor();
 
   // Faqat rolga mos endpoint (admin uchun /stats/super-admin 403 qaytarardi)
   const { stats, superAdminStats, isPending, error } = useRoleStats(isSuperAdmin);
@@ -74,7 +79,8 @@ export function AdminHome() {
   return (
     <div className="container max-w-7xl py-8">
       {/* Welcome banner */}
-      <section className="dash-welcome mb-0">
+      <section className={cn("dash-welcome mb-0", decor && "sd-host")}>
+        {decor && <SeasonalBanner decor={decor} />}
         <div className="min-w-0">
           <span>{isSuperAdmin ? t("adminIndex.kickerSuper") : t("adminIndex.kickerAdmin")}</span>
           <h2>
@@ -134,7 +140,11 @@ export function AdminHome() {
                     <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
                       <Trans
                         i18nKey="adminMonitoring.unassigned.body"
-                        values={{ total: stats.students.total, count: unassigned }}
+                        // Jami emas — amaliyotga tegishlilar (o'qiyapti, 2-OTM emas)
+                        values={{
+                          total: stats.students.eligible ?? stats.students.total,
+                          count: unassigned,
+                        }}
                         components={[
                           <b key="0" />,
                           <b key="1" className="text-amber-600 dark:text-amber-400" />,
@@ -163,7 +173,7 @@ export function AdminHome() {
                       variant="outline"
                       className="gap-1.5 border-amber-500/30 text-xs"
                     >
-                      <Link to="/admin/structure/students?has_assignment=false">
+                      <Link to="/admin/structure/students?has_assignment=false&status=studying&practice_exempt=false">
                         <span>{t("adminMonitoring.unassigned.viewList")}</span>
                         <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
@@ -173,6 +183,10 @@ export function AdminHome() {
               </div>
             </div>
           )}
+          <StaleAssignmentsAlert
+            count={stats.students.stale_assignments ?? 0}
+            canManage={canAccess(user, "practice")}
+          />
 
           {/* 2026-11-26: past davomat ogohlantirishlari (faqat Super Admin) */}
           <AttendanceWarningsBanner enabled={isSuperAdmin} />
@@ -274,9 +288,14 @@ export function AdminHome() {
               value={stats.students.total}
               icon={Users}
               accent="primary"
-              hint={t("adminIndex.studying", {
-                count: stats.students.by_status.studying,
-              })}
+              hint={
+                stats.students.exempt
+                  ? t("adminIndex.studyingWithExempt", {
+                      count: stats.students.by_status.studying,
+                      exempt: stats.students.exempt,
+                    })
+                  : t("adminIndex.studying", { count: stats.students.by_status.studying })
+              }
             />
             <StatCard
               label={t("adminMonitoring.kpi.unassigned")}
@@ -610,6 +629,8 @@ export function AdminHome() {
           </div>
         </div>
       )}
+      {/* Mavsumiy bezak: sahifa ustidagi shaffof qatlam (scope = page) */}
+      <SeasonalPageLayer decor={decor} />
     </div>
   );
 }
